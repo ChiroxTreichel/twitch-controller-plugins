@@ -527,6 +527,120 @@ final class Music
         return $app->settings->hasSecret('refresh_token', self::scope());
     }
 
+    /**
+     * Wie oft der Worker nachsieht, solange nichts laeuft - in Sekunden.
+     *
+     * Laeuft etwas, fragt er in jedem Takt (15 s); der Titel im
+     * Overlay soll nicht hinterherhinken. Laeuft nichts, ist eine
+     * Minute bis zum ersten Titel verschmerzbar.
+     */
+    public const IDLE_POLL = 60;
+
+    /**
+     * Wie lange eine Antwort fuer /music/queue gilt - in Sekunden.
+     *
+     * Jeder offene Tab der oeffentlichen Seite fragt alle zehn
+     * Sekunden. Vorher ging jede dieser Fragen mit drei Aufrufen an
+     * Spotify weiter; bei zehn Zuschauern mit offener Seite waren das
+     * 180 in der Minute. Jetzt holt einer, und alle bekommen dasselbe.
+     */
+    public const QUEUE_TTL = 15;
+
+    /** Die Sperre, unter der genau EIN Aufruf die Warteschlange holt. */
+    private const QUEUE_LOCK_ID = 872341602;
+
+    /**
+     * Die Warteschlange fuer die oeffentliche Seite - aus der
+     * Zwischenablage, solange sie frisch ist.
+     *
+     * $holen bekommt die vorige Antwort (oder null) und liefert die
+     * neue. Es wird hoechstens einmal je QUEUE_TTL gerufen, egal wie
+     * viele Seiten gerade offen sind:
+     *
+     *   - frisch                -> die gespeicherte Antwort
+     *   - Spotify sperrt        -> die gespeicherte, so alt sie ist
+     *   - holt schon ein anderer -> die gespeicherte, statt zu warten
+     *   - sonst                 -> holen, speichern, zurueckgeben
+     *
+     * Die Sperre ist pg_try_advisory_lock und nicht die wartende
+     * Fassung: eine Seite, die auf eine andere wartet, bekaeme danach
+     * ohnehin nur dasselbe.
+     *
+     * @param callable(?array<string, mixed>): array<string, mixed> $holen
+     * @return array<string, mixed>
+     */
+    public static function queueSnapshot(App $app, callable $holen): array
+    {
+        $gespeichert = self::storedQueue($app);
+        $jetzt = time();
+
+        if ($gespeichert !== null && $gespeichert['at'] > $jetzt - self::QUEUE_TTL) {
+            return $gespeichert['data'];
+        }
+
+        if ($gespeichert !== null && self::blockedUntil($app) > $jetzt) {
+            return $gespeichert['data'];
+        }
+
+        $haben = (int) $app->db->value('SELECT pg_try_advisory_lock(' . self::QUEUE_LOCK_ID . ')::int') === 1;
+
+        if (!$haben && $gespeichert !== null) {
+            return $gespeichert['data'];
+        }
+
+        try {
+            if ($haben) {
+                // Wer die Sperre vor uns hatte, hat womoeglich gerade
+                // gespeichert - dann gilt das, und es bleibt still.
+                $app->settings->flush();
+                $gespeichert = self::storedQueue($app);
+
+                if ($gespeichert !== null && $gespeichert['at'] > time() - self::QUEUE_TTL) {
+                    return $gespeichert['data'];
+                }
+            }
+
+            $daten = $holen($gespeichert['data'] ?? null);
+
+            $app->settings->set('queue_cache', (string) json_encode(
+                ['at' => time(), 'data' => $daten],
+                JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+            ), self::scope());
+
+            return $daten;
+        } finally {
+            if ($haben) {
+                $app->db->value('SELECT pg_advisory_unlock(' . self::QUEUE_LOCK_ID . ')');
+            }
+        }
+    }
+
+    /** @return array{at: int, data: array<string, mixed>}|null */
+    private static function storedQueue(App $app): ?array
+    {
+        $roh = json_decode($app->settings->string('queue_cache', '', self::scope()), true);
+
+        if (!is_array($roh) || !is_array($roh['data'] ?? null)) {
+            return null;
+        }
+
+        return ['at' => (int) ($roh['at'] ?? 0), 'data' => $roh['data']];
+    }
+
+    /**
+     * Bis wann Spotify Ruhe will - 0, wenn es nichts gesagt hat.
+     *
+     * Geschrieben wird es in Spotify::request() beim ersten 429, und
+     * alle lesen es von hier: der Worker, die oeffentliche Seite, die
+     * Einstellungen. Es steht in der Datenbank, weil Webserver und
+     * Worker getrennte Container sind und dieselbe Sperre achten
+     * muessen.
+     */
+    public static function blockedUntil(App $app): int
+    {
+        return $app->settings->int('blocked_until', 0, self::scope());
+    }
+
     // -----------------------------------------------------------------
     //  Der Token der Steuer-API
     // -----------------------------------------------------------------
@@ -623,5 +737,9 @@ final class Music
         $app->settings->set('token_expires', 0, self::scope());
         $app->settings->set('account_name', '', self::scope());
         $app->settings->set('account_country', '', self::scope());
+
+        // Die Warteschlange eines anderen Kontos gehoert nicht auf die
+        // Seite. Die Sperre bleibt: Spotify zaehlt je App, nicht je Konto.
+        $app->settings->set('queue_cache', '', self::scope());
     }
 }

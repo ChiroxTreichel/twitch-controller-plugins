@@ -39,6 +39,7 @@
     "music.connected": "Spotify ist verbunden.",
     "music.connected_as": "Verbunden als %{name}.",
     "music.connected_badge": "verbunden",
+    "music.blocked": "Spotify nimmt bis %{time} Uhr keine Anfragen an (zu viele Anfragen). Bis dahin fragt das Plugin nicht nach – Warteschlange und Overlay stehen so lange still.",
     "music.cooldown": "Wartezeit zwischen zwei Wünschen (Minuten)",
     "music.cooldown_hint": "Gilt je Zuschauer. Wer das Recht «Grenzen ignorieren» hat, wartet nicht.",
     "music.disconnect": "Verbindung lösen",

@@ -204,7 +204,7 @@ Standbild mit einem Balken, der nicht läuft, sieht im Stream nach
 einem Fehler aus.
 
 Der Balken läuft **im Browser** weiter. Der Worker meldet sich alle
-fünfzehn Sekunden und nur bei Änderung; ein Balken, der so nachgeführt
+fünfzehn Sekunden (läuft nichts, einmal je Minute) und nur bei Änderung; ein Balken, der so nachgeführt
 würde, stünde dreizehn Sekunden still und spränge dann.
 
 ## Was anders ist als früher — und warum
@@ -227,8 +227,33 @@ Container sind. Sie ist auch kein Detail: Spotify dreht den
 Refresh-Token bei jeder Erneuerung weiter, und zwei gleichzeitige
 Erneuerungen beenden die Verbindung — mitten im Stream.
 
-Weggelassen habe ich `blocked_until`: die Datei wurde geschrieben, aber
-die Stelle, die sie las, war auskommentiert. Ein 429 steht jetzt im Log.
+`blocked_until` gibt es wieder, diesmal wirksam. Im alten System wurde
+die Datei geschrieben, aber die Stelle, die sie las, war auskommentiert.
+
+## Wenn Spotify „zu viele Anfragen" sagt
+
+Antwortet Spotify mit **429**, steht im Kopf der Antwort, wie lange es
+Ruhe will (`Retry-After`). So lange geht **kein** Aufruf mehr hinaus,
+weder vom Worker noch von einer offenen Seite. Die Pause steht einmal
+im Log, mit Uhrzeit, und in den Einstellungen unter „Verbunden als …".
+Ohne Angabe ist es eine Minute, länger als eine Stunde nie.
+
+Das ist keine Kleinigkeit: wer während der Sperre weiterfragt, hält sie
+offen. Bis 2.5.0 fragte das Plugin einfach weiter, und eine Sperre lief
+so drei Wochen lang, obwohl die Verbindung stand.
+
+Damit es gar nicht erst so weit kommt, fragt das Plugin sparsamer:
+
+| | vorher | jetzt |
+| --- | --- | --- |
+| Worker, wenn etwas läuft | alle 15 s | alle 15 s |
+| Worker, wenn nichts läuft | alle 15 s | einmal je Minute |
+| öffentliche Seite | 3 Aufrufe je offenem Tab alle 10 s | höchstens 2 alle 15 s, für alle Tabs zusammen |
+
+Die öffentliche Seite holt ihre Warteschlange aus einer gemeinsamen
+Zwischenablage. „Zuletzt gespielt" wird nur neu gefragt, wenn ein neuer
+Titel anfängt. Während einer Sperre zeigt die Seite den letzten Stand,
+und das Overlay behält seinen Titel.
 
 ## Was das Plugin speichert
 

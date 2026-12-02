@@ -29,6 +29,7 @@
  * @var bool $hasCreds
  * @var bool $connected
  * @var string $account
+ * @var int $blockedUntil
  * @var string $redirectUri
  * @var string $publicUrl
  * @var string $panelUrl
@@ -114,6 +115,9 @@
                     <?= $e($account !== ''
                         ? translate('music.connected_as', ['name' => $account])
                         : translate('music.connected_badge')) ?>
+                    <?php if ($blockedUntil > time()): ?>
+                        <br><strong><?= $e(translate('music.blocked', ['time' => date('H:i', $blockedUntil)])) ?></strong>
+                    <?php endif ?>
                 </span>
 
                 <form method="post" action="<?= $e($url('/display/music/settings')) ?>">

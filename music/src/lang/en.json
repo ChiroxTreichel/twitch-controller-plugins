@@ -39,6 +39,7 @@
     "music.connected": "Spotify is connected.",
     "music.connected_as": "Connected as %{name}.",
     "music.connected_badge": "connected",
+    "music.blocked": "Spotify is refusing requests until %{time} (too many requests). Until then the plugin stays quiet – queue and overlay pause until then.",
     "music.cooldown": "Wait between two requests (minutes)",
     "music.cooldown_hint": "Per viewer. Anyone with “ignore limits” does not wait.",
     "music.disconnect": "Disconnect",

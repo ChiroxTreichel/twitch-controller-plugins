@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace TwitchController\Plugin\Music;
 
+use RuntimeException;
 use TwitchController\Core\App;
 use TwitchController\Core\Support\Http;
+use TwitchController\Core\Support\HttpResult;
 
 /**
  * ===================================================================
@@ -33,6 +35,18 @@ use TwitchController\Core\Support\Http;
  * (pg_advisory_lock): Webserver und Worker sind verschiedene
  * Container, teilen sich also kein Dateisystem mit funktionierendem
  * flock - aber dieselbe Datenbank.
+ *
+ * -------------------------------------------------------------------
+ *  Die Sache mit dem 429
+ * -------------------------------------------------------------------
+ *
+ * Antwortet Spotify mit 429, sagt es in "Retry-After", wie lange es
+ * Ruhe haben will. Bis dahin geht KEIN Aufruf mehr hinaus - weder vom
+ * Worker noch von einer offenen Seite. Wer trotzdem weiterfragt,
+ * bekommt nicht nur weiter 429: das Kontingent erholt sich nie. So
+ * lief es vom 5. November an drei Wochen lang, alle fuenfzehn Sekunden
+ * ein abgewiesener Aufruf, und die Seite blieb leer, obwohl die
+ * Verbindung stand.
  */
 final class Spotify
 {
@@ -58,6 +72,20 @@ final class Spotify
      * zurueck. Also eine Minute Luft.
      */
     private const REFRESH_MARGIN = 60;
+
+    /**
+     * Wie lange nach einem 429 Ruhe ist, wenn Spotify es nicht sagt.
+     */
+    private const BLOCK_DEFAULT = 60;
+
+    /**
+     * Laenger wird nicht gesperrt, egal was im Kopf steht.
+     *
+     * Ein verstuemmelter Wert soll das Plugin nicht fuer Wochen
+     * stilllegen. Nach einer Stunde fragt es wieder - und steht dann
+     * noch eine Sperre, kommt die naechste Zahl mit.
+     */
+    private const BLOCK_MAX = 3600;
 
     public function __construct(private readonly App $app)
     {
@@ -263,6 +291,17 @@ final class Spotify
      */
     public function request(string $methode, string $pfad, ?string $rumpf = null): array|null|false
     {
+        /*
+         * Erst die Sperre, dann das Token: auch eine Erneuerung waere
+         * ein Aufruf bei Spotify. Kein Eintrag im Log - die Sperre
+         * steht dort schon einmal, als sie begann, und eine Zeile je
+         * abgewiesenem Takt waere wieder das Rauschen, in dem man sie
+         * nicht findet.
+         */
+        if (Music::blockedUntil($this->app) > time()) {
+            return false;
+        }
+
         $token = $this->accessToken();
 
         if ($token === '') {
@@ -278,12 +317,30 @@ final class Spotify
             return false;
         }
 
-        $antwort = Http::request($methode, self::API . $pfad, [
-            'Authorization' => 'Bearer ' . $token,
-            'Content-Type'  => 'application/json',
-        ], $rumpf);
+        $warten = 0;
+        $antwort = self::call($methode, self::API . $pfad, [
+            'Authorization: Bearer ' . $token,
+            'Content-Type: application/json',
+        ], $rumpf, $warten);
 
         $code = $antwort->status;
+
+        if ($code === 429) {
+            $sekunden = self::blockFor($warten);
+            $bis = time() + $sekunden;
+
+            $this->app->settings->set('blocked_until', $bis, Music::scope());
+
+            $grund = (string) ($antwort->json['error']['reason'] ?? $antwort->json['error']['message'] ?? '');
+
+            $this->app->log(
+                'Musik: Spotify ' . $methode . ' ' . $pfad . ' -> 429'
+                . ($grund === '' ? '' : ' (' . $grund . ')')
+                . ' - Pause fuer ' . $sekunden . ' s, bis ' . date('H:i:s', $bis)
+            );
+
+            return false;
+        }
 
         // 204 und 202 sind Spotifys "hab ich, sag aber nichts dazu" -
         // so antwortet es, wenn gerade nichts laeuft und auf jeden
@@ -300,11 +357,6 @@ final class Spotify
              * token", "API rate limit exceeded", "Bad request") - und
              * eine nackte Zahl im Log heisst sonst: ausprobieren, bis
              * man es errraet.
-             *
-             * 429 ist das Kontingent. Es steht im Log, aber es wird
-             * nicht gemerkt: das alte System schrieb dafuer eine Datei
-             * "blocked_until" - und die Stelle, die sie las, war
-             * auskommentiert.
              */
             $grund = trim(preg_replace('/\s+/', ' ', substr($antwort->body, 0, 200)) ?? '');
 
@@ -317,6 +369,83 @@ final class Spotify
         }
 
         return $antwort->json !== [] ? $antwort->json : null;
+    }
+
+    /**
+     * Wie lange nach einem 429 Ruhe ist.
+     *
+     * Fuer sich, damit es sich ohne Spotify pruefen laesst: fehlt die
+     * Angabe oder ist sie Unsinn, eine Minute; mehr als eine Stunde
+     * nie.
+     */
+    public static function blockFor(int $retryAfter): int
+    {
+        if ($retryAfter <= 0) {
+            return self::BLOCK_DEFAULT;
+        }
+
+        return min(self::BLOCK_MAX, $retryAfter);
+    }
+
+    /**
+     * Der Aufruf selbst - mit dem Kopf "Retry-After".
+     *
+     * Eigenes curl statt Http::request(): der Kern gibt die Koepfe der
+     * Antwort nicht heraus, und ohne "Retry-After" bliebe nur raten,
+     * wie lange Spotify Ruhe will. Ein Netzfehler wird wie bei
+     * Http::request() geworfen.
+     *
+     * @param list<string> $koepfe
+     */
+    private static function call(string $methode, string $url, array $koepfe, ?string $rumpf, int &$warten): HttpResult
+    {
+        $griff = curl_init($url);
+
+        if ($griff === false) {
+            throw new RuntimeException(translate('http.curl_failed'));
+        }
+
+        $warten = 0;
+
+        curl_setopt_array($griff, [
+            CURLOPT_CUSTOMREQUEST  => strtoupper($methode),
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER     => $koepfe,
+            CURLOPT_TIMEOUT        => 15,
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_HEADERFUNCTION => static function ($griff, string $zeile) use (&$warten): int {
+                if (preg_match('/^retry-after:\s*(\d+)/i', $zeile, $treffer) === 1) {
+                    $warten = (int) $treffer[1];
+                }
+
+                return strlen($zeile);
+            },
+        ]);
+
+        if ($rumpf !== null) {
+            curl_setopt($griff, CURLOPT_POSTFIELDS, $rumpf);
+        }
+
+        $roh = curl_exec($griff);
+
+        if ($roh === false) {
+            $fehler = curl_error($griff);
+            curl_close($griff);
+
+            throw new RuntimeException(translate('http.request_failed', [
+                'method' => strtoupper($methode),
+                'url'    => $url,
+                'error'  => $fehler,
+            ]));
+        }
+
+        $status = (int) curl_getinfo($griff, CURLINFO_HTTP_CODE);
+        curl_close($griff);
+
+        $gelesen = json_decode((string) $roh, true);
+
+        return new HttpResult($status, (string) $roh, is_array($gelesen) ? $gelesen : []);
     }
 
     /** @return array<string, mixed>|null|false */
