@@ -1,7 +1,7 @@
 {
   "slug": "paypal-tip-goals",
   "name": "Tip-Goals - PayPal",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "PayPal als Zahlungsweg für die Spendenseite von Tip-Goals: Order anlegen, bei PayPal bezahlen, zurück und einziehen.",
   "author": "Twitch-Controller",
   "requires": {

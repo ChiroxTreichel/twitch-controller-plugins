@@ -173,8 +173,8 @@ final class PayPal
             ['grant_type' => 'client_credentials'],
             [
                 'Authorization' => 'Basic ' . base64_encode(
-                    $app->settings->secret('paypal_client_id', self::scope())
-                    . ':' . $app->settings->secret('paypal_secret', self::scope())
+                    $app->settings->secret('paypal_client_id', '', self::scope())
+                    . ':' . $app->settings->secret('paypal_secret', '', self::scope())
                 ),
                 'Accept' => 'application/json',
             ]

@@ -62,7 +62,7 @@ final class Source
 
     public static function token(App $app): string
     {
-        return $app->settings->secret('token', TipGoals::scope());
+        return $app->settings->secret('token', '', TipGoals::scope());
     }
 
     public static function hasToken(App $app): bool
