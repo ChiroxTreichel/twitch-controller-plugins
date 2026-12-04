@@ -361,7 +361,9 @@ $hooks->on('tips.donation', static function (array $spende) use ($app, $melden):
         return;
     }
 
-    $betrag = (float) ($spende['amount'] ?? 0);
+    // Was ankommt: das Netto, wenn der Anbieter es nennt (PayPal),
+    // sonst der Betrag. Sonst gaebe es Zeit fuer die Gebuehren.
+    $betrag = (float) ($spende['net'] ?? $spende['amount'] ?? 0);
 
     if ($betrag <= 0) {
         return;
