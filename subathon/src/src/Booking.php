@@ -116,7 +116,15 @@ final class Booking
             Subathon::tierPrices($app)
         ) * $anzahl;
 
-        return self::credit($app, $gift ? 'gift' : 'sub', $who, self::tierName($tier), $sekunden);
+        // Im Verlauf: die Stufe, bei Geschenken mit der Anzahl davor
+        // ("10x1000"). Texts::amount() macht daraus "10 × Stufe 1".
+        return self::credit(
+            $app,
+            $gift ? 'gift' : 'sub',
+            $who,
+            ($gift ? $anzahl . 'x' : '') . $tier,
+            $sekunden
+        );
     }
 
     public static function bits(App $app, int $bits, string $who): int
@@ -164,27 +172,5 @@ final class Booking
     public static function minutes(App $app, int $minuten, string $who): int
     {
         return self::credit($app, 'manual', $who, (string) $minuten, max(0, $minuten) * 60);
-    }
-
-    /**
-     * Der Name der Abostufe fuer den Verlauf.
-     *
-     * "Prime-", "Level2-", "Level3-" wie im Programm - dort stand es
-     * so in der Logdatei.
-     */
-    public static function tierName(string $tier): string
-    {
-        switch ($tier) {
-            case '1000':
-                return 'Prime';
-
-            case '2000':
-                return 'Level2';
-
-            case '3000':
-                return 'Level3';
-        }
-
-        return $tier;
     }
 }

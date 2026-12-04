@@ -98,9 +98,36 @@ final class Texts
 
             case 'manual':
                 return $menge . ' min';
+
+            case 'sub':
+            case 'gift':
+                return self::subAmount($menge);
         }
 
         return $menge;
+    }
+
+    /**
+     * "10x1000" -> "10 × Stufe 1", "2000" -> "Stufe 2".
+     *
+     * Bis 1.6.1 stand hier "Prime", "Level2", "Level3" - aus dem alten
+     * Programm. "Prime" war falsch: Twitch meldet Prime und Stufe 1
+     * beide als 1000, und ein geschenktes Abo ist nie Prime. Alte
+     * Eintraege werden darum mit uebersetzt.
+     */
+    private static function subAmount(string $menge): string
+    {
+        if (preg_match('/^(?:(\d+)x)?(1000|2000|3000|Prime|Level2|Level3)$/', $menge, $teile) !== 1) {
+            return $menge;
+        }
+
+        $stufe = translate('subathon.tier.' . [
+            '1000' => '1', 'Prime' => '1',
+            '2000' => '2', 'Level2' => '2',
+            '3000' => '3', 'Level3' => '3',
+        ][$teile[2]]);
+
+        return $teile[1] !== '' ? $teile[1] . ' × ' . $stufe : $stufe;
     }
 
     /** Dasselbe fuer den Zustand. */
