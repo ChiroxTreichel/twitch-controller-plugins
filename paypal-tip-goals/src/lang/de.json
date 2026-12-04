@@ -15,6 +15,7 @@
     "pp_tip.error.no_approve_url": "PayPal hat keine Adresse zum Bezahlen geliefert. Bitte gleich noch einmal versuchen.",
     "pp_tip.error.no_credentials": "Es ist kein PayPal-Zugang hinterlegt.",
     "pp_tip.error.paypal_down": "PayPal antwortet gerade nicht. Bitte gleich noch einmal versuchen.",
+    "pp_tip.error.same_values": "Client-ID und Secret sind gleich – das ist nie ein gültiger Zugang. Meist hat der Browser beide Felder mit demselben gespeicherten Passwort gefüllt. Nichts gespeichert.",
     "pp_tip.error.rate_limit": "Zu viele Anfragen an PayPal. Bitte einen Augenblick warten.",
     "pp_tip.error.rejected": "PayPal hat die Zahlung abgelehnt.",
     "pp_tip.error.unauthorized": "PayPal weist den Zugang ab. Vermutlich stimmen Client-ID und Secret nicht – oder sie gehören zum anderen Modus (Sandbox statt Live).",

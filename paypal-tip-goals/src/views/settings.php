@@ -60,10 +60,14 @@ $ziel = $url('/display/goals/tips/paypal');
             Leer lassen heisst darum "nicht aendern" und nicht
             "loeschen" - sonst wuerfe ein Speichern der
             Gebuehrensaetze nebenbei den Zugang zum Geldkonto weg.
+
+            Die Client-ID ist kein Passwortfeld: zwei davon hintereinander
+            haelt der Browser fuer ein Login und fuellt beide mit
+            demselben gespeicherten Passwort.
         */ ?>
         <label class="field">
             <span class="hint"><?= $e(translate('pp_tip.client_id')) ?></span>
-            <input class="input" type="password" name="client_id"
+            <input class="input" type="text" name="client_id"
                    autocomplete="off" spellcheck="false"
                    placeholder="<?= $e($hasCredentials
                        ? translate('pp_tip.secret_set')
@@ -74,7 +78,7 @@ $ziel = $url('/display/goals/tips/paypal');
         <label class="field">
             <span class="hint"><?= $e(translate('pp_tip.client_secret')) ?></span>
             <input class="input" type="password" name="secret"
-                   autocomplete="off" spellcheck="false"
+                   autocomplete="new-password" spellcheck="false"
                    placeholder="<?= $e($hasCredentials
                        ? translate('pp_tip.secret_set')
                        : translate('pp_tip.secret_empty')) ?>"

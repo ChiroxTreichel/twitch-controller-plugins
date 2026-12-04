@@ -126,7 +126,21 @@ $router->post('/display/goals/tips/paypal', static function (Request $request) u
     // wieder angezeigt, und ein Formular, das man wegen der
     // Gebuehrensaetze abschickt, darf nicht nebenbei den Zugang zum
     // Geldkonto wegwerfen. Zum Loeschen gibt es einen eigenen Knopf.
-    PayPal::setCredentials($app, $request->input('client_id'), $request->input('secret'));
+    $clientId = trim($request->input('client_id'));
+    $secret = trim($request->input('secret'));
+
+    // Zwei gleiche Werte sind nie ein gueltiger Zugang. So sieht es
+    // aus, wenn der Passwortmanager des Browsers beide Felder mit
+    // demselben Eintrag fuellt - dann lieber gar nichts speichern als
+    // einen Zugang, den PayPal erst bei der ersten Spende abweist.
+    $wirdId = $clientId !== '' ? $clientId : $app->settings->secret('paypal_client_id', '', PayPal::scope());
+    $wirdSecret = $secret !== '' ? $secret : $app->settings->secret('paypal_secret', '', PayPal::scope());
+
+    if (($clientId !== '' || $secret !== '') && $wirdId !== '' && $wirdId === $wirdSecret) {
+        return $zurueck(['error' => translate('pp_tip.error.same_values')]);
+    }
+
+    PayPal::setCredentials($app, $clientId, $secret);
     PayPal::setLive($app, $request->input('live') === '1');
 
     $app->settings->setMany([

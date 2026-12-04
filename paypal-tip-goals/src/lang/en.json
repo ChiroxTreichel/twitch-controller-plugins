@@ -15,6 +15,7 @@
     "pp_tip.error.no_approve_url": "PayPal did not return an address to pay at. Please try again in a moment.",
     "pp_tip.error.no_credentials": "No PayPal access is stored.",
     "pp_tip.error.paypal_down": "PayPal is not responding right now. Please try again in a moment.",
+    "pp_tip.error.same_values": "Client ID and secret are identical – that is never valid access. Usually the browser filled both fields with the same saved password. Nothing was saved.",
     "pp_tip.error.rate_limit": "Too many requests to PayPal. Please wait a moment.",
     "pp_tip.error.rejected": "PayPal rejected the payment.",
     "pp_tip.error.unauthorized": "PayPal refuses the access. Client ID and secret are probably wrong – or they belong to the other mode (sandbox instead of live).",
