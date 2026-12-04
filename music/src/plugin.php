@@ -762,6 +762,118 @@ $hooks->on('core.oauth.callback', static function (
     return Response::redirect($app->url('/music'));
 });
 
+/*
+ * Holt Warteschlange, laufenden Titel und "zuletzt gespielt" bei
+ * Spotify - fuer Music::queueSnapshot(). Die oeffentliche Seite und
+ * das Panel lesen beide aus derselben Zwischenablage: wie viele davon
+ * gerade offen sind, aendert nichts an der Zahl der Aufrufe.
+ */
+$warteschlangeHolen = static function (?array $vorige) use ($app): array {
+    $spotify = new Spotify($app);
+    $warteschlange = $spotify->queue();
+    $laeuft = $spotify->currentlyPlaying();
+
+    $eintraege = [];
+    $uris = [];
+
+    foreach ((array) (is_array($warteschlange) ? ($warteschlange['queue'] ?? []) : []) as $eintrag) {
+        if (!is_array($eintrag)) {
+            continue;
+        }
+
+        $uris[] = (string) ($eintrag['uri'] ?? '');
+        $eintraege[] = $eintrag;
+    }
+
+    $aktuell = is_array($laeuft) ? ($laeuft['item'] ?? null) : null;
+
+    if (is_array($aktuell)) {
+        $uris[] = (string) ($aktuell['uri'] ?? '');
+    }
+
+    $wer = Wishes::wishedByMany($app, $uris);
+
+    $schlank = static function (?array $titel) use ($wer): ?array {
+        if (!is_array($titel)) {
+            return null;
+        }
+
+        $uri = (string) ($titel['uri'] ?? '');
+
+        /*
+         * Nur was die Seite anzeigt. Spotify schickt zu jedem Titel
+         * eine Liste aller Laender, in denen er verfuegbar ist - das
+         * sind mehrere Kilobyte je Eintrag, und die Warteschlange hat
+         * zwanzig. Das alte System hat sie aus demselben Grund
+         * herausgeworfen.
+         */
+        return [
+            'uri'      => $uri,
+            'id'       => (string) ($titel['id'] ?? ''),
+            'name'     => (string) ($titel['name'] ?? ''),
+            'artists'  => implode(', ', array_filter(array_map(
+                static fn (array $a): string => (string) ($a['name'] ?? ''),
+                (array) ($titel['artists'] ?? [])
+            ))),
+            'image'    => (string) ($titel['album']['images'][0]['url'] ?? ''),
+            'url'      => (string) ($titel['external_urls']['spotify'] ?? ''),
+            'wishedBy' => $wer[$uri] ?? '',
+        ];
+    };
+
+    $laufendeUri = is_array($aktuell) ? (string) ($aktuell['uri'] ?? '') : '';
+
+    /*
+     * "Zuletzt gespielt" aendert sich nur, wenn ein neuer Titel
+     * anfaengt. Laeuft noch derselbe wie bei der vorigen Antwort,
+     * gilt deren Liste weiter - ein Aufruf bei Spotify weniger.
+     */
+    if (
+        $laufendeUri !== ''
+        && is_array($vorige)
+        && (string) ($vorige['current']['uri'] ?? '') === $laufendeUri
+        && is_array($vorige['recent'] ?? null)
+    ) {
+        $vorher = $vorige['recent'];
+    } else {
+        /*
+         * Und was eben lief. Die ganz alte Fassung des alten
+         * Systems hatte das zwischen "Laeuft gerade" und "Als
+         * Naechstes" - drei Titel, und damit die Antwort auf "wie
+         * hiess das eben nochmal?", die sonst im Chat landet.
+         *
+         * Spotify liefert hier Eintraege mit einem "track" darin,
+         * nicht den Titel selbst - eine andere Form als bei der
+         * Warteschlange.
+         */
+        $roh = [];
+
+        foreach ((array) (is_array($zuletzt = $spotify->recent(3)) ? ($zuletzt['items'] ?? []) : []) as $eintrag) {
+            if (is_array($eintrag) && is_array($eintrag['track'] ?? null)) {
+                $roh[] = $eintrag['track'];
+            }
+        }
+
+        /*
+         * Der laufende Titel steht bei Spotify auch schon in
+         * "zuletzt gespielt", sobald er ein paar Sekunden laeuft.
+         * Zweimal untereinander sieht nach Fehler aus.
+         */
+        $roh = array_values(array_filter(
+            $roh,
+            static fn (array $titel): bool => (string) ($titel['uri'] ?? '') !== $laufendeUri
+        ));
+
+        $vorher = array_values(array_filter(array_map($schlank, array_slice($roh, 0, 3))));
+    }
+
+    return [
+        'current' => $schlank(is_array($aktuell) ? $aktuell : null),
+        'recent'  => $vorher,
+        'items'   => array_values(array_filter(array_map($schlank, $eintraege))),
+    ];
+};
+
 /**
  * Die Warteschlange als JSON - die Seite holt sie im Takt nach.
  *
@@ -769,7 +881,7 @@ $hooks->on('core.oauth.callback', static function (
  * ohnehin im Stream zu hoeren ist. Der Name des Wuenschenden steht
  * dabei - so wie er auch im Overlay steht.
  */
-$router->get('/music/queue', static function () use ($app): Response {
+$router->get('/music/queue', static function () use ($app, $warteschlangeHolen): Response {
     if (!Music::isConnected($app)) {
         return Response::json([
             'ok'      => false,
@@ -780,111 +892,7 @@ $router->get('/music/queue', static function () use ($app): Response {
         ]);
     }
 
-    $daten = Music::queueSnapshot($app, static function (?array $vorige) use ($app): array {
-        $spotify = new Spotify($app);
-        $warteschlange = $spotify->queue();
-        $laeuft = $spotify->currentlyPlaying();
-
-        $eintraege = [];
-        $uris = [];
-
-        foreach ((array) (is_array($warteschlange) ? ($warteschlange['queue'] ?? []) : []) as $eintrag) {
-            if (!is_array($eintrag)) {
-                continue;
-            }
-
-            $uris[] = (string) ($eintrag['uri'] ?? '');
-            $eintraege[] = $eintrag;
-        }
-
-        $aktuell = is_array($laeuft) ? ($laeuft['item'] ?? null) : null;
-
-        if (is_array($aktuell)) {
-            $uris[] = (string) ($aktuell['uri'] ?? '');
-        }
-
-        $wer = Wishes::wishedByMany($app, $uris);
-
-        $schlank = static function (?array $titel) use ($wer): ?array {
-            if (!is_array($titel)) {
-                return null;
-            }
-
-            $uri = (string) ($titel['uri'] ?? '');
-
-            /*
-             * Nur was die Seite anzeigt. Spotify schickt zu jedem Titel
-             * eine Liste aller Laender, in denen er verfuegbar ist - das
-             * sind mehrere Kilobyte je Eintrag, und die Warteschlange hat
-             * zwanzig. Das alte System hat sie aus demselben Grund
-             * herausgeworfen.
-             */
-            return [
-                'uri'      => $uri,
-                'id'       => (string) ($titel['id'] ?? ''),
-                'name'     => (string) ($titel['name'] ?? ''),
-                'artists'  => implode(', ', array_filter(array_map(
-                    static fn (array $a): string => (string) ($a['name'] ?? ''),
-                    (array) ($titel['artists'] ?? [])
-                ))),
-                'image'    => (string) ($titel['album']['images'][0]['url'] ?? ''),
-                'url'      => (string) ($titel['external_urls']['spotify'] ?? ''),
-                'wishedBy' => $wer[$uri] ?? '',
-            ];
-        };
-
-        $laufendeUri = is_array($aktuell) ? (string) ($aktuell['uri'] ?? '') : '';
-
-        /*
-         * "Zuletzt gespielt" aendert sich nur, wenn ein neuer Titel
-         * anfaengt. Laeuft noch derselbe wie bei der vorigen Antwort,
-         * gilt deren Liste weiter - ein Aufruf bei Spotify weniger.
-         */
-        if (
-            $laufendeUri !== ''
-            && is_array($vorige)
-            && (string) ($vorige['current']['uri'] ?? '') === $laufendeUri
-            && is_array($vorige['recent'] ?? null)
-        ) {
-            $vorher = $vorige['recent'];
-        } else {
-            /*
-             * Und was eben lief. Die ganz alte Fassung des alten
-             * Systems hatte das zwischen "Laeuft gerade" und "Als
-             * Naechstes" - drei Titel, und damit die Antwort auf "wie
-             * hiess das eben nochmal?", die sonst im Chat landet.
-             *
-             * Spotify liefert hier Eintraege mit einem "track" darin,
-             * nicht den Titel selbst - eine andere Form als bei der
-             * Warteschlange.
-             */
-            $roh = [];
-
-            foreach ((array) (is_array($zuletzt = $spotify->recent(3)) ? ($zuletzt['items'] ?? []) : []) as $eintrag) {
-                if (is_array($eintrag) && is_array($eintrag['track'] ?? null)) {
-                    $roh[] = $eintrag['track'];
-                }
-            }
-
-            /*
-             * Der laufende Titel steht bei Spotify auch schon in
-             * "zuletzt gespielt", sobald er ein paar Sekunden laeuft.
-             * Zweimal untereinander sieht nach Fehler aus.
-             */
-            $roh = array_values(array_filter(
-                $roh,
-                static fn (array $titel): bool => (string) ($titel['uri'] ?? '') !== $laufendeUri
-            ));
-
-            $vorher = array_values(array_filter(array_map($schlank, array_slice($roh, 0, 3))));
-        }
-
-        return [
-            'current' => $schlank(is_array($aktuell) ? $aktuell : null),
-            'recent'  => $vorher,
-            'items'   => array_values(array_filter(array_map($schlank, $eintraege))),
-        ];
-    });
+    $daten = Music::queueSnapshot($app, $warteschlangeHolen);
 
     return Response::json([
         'ok'      => true,
@@ -1099,28 +1107,29 @@ $router->post('/music/ban', static function (Request $request) use ($app): Respo
  * Aufbau Zeile fuer Zeile wie dort: Songname, Interpret, "Von", dann
  * die Warteschlange mit fuenf Eintraegen und "-> von X" darunter.
  */
-$router->get('/music/panel', static function () use ($app): Response {
+$router->get('/music/panel', static function () use ($app, $warteschlangeHolen): Response {
     $zeilen = [];
 
     if (Music::isConnected($app)) {
-        $spotify = new Spotify($app);
-        $laeuft = $spotify->currentlyPlaying();
-        $titel = is_array($laeuft) ? ($laeuft['item'] ?? null) : null;
+        /*
+         * Aus der Zwischenablage von /music/queue, nicht direkt bei
+         * Spotify: das Panel wird im Takt abgerufen (OBS, Steam Deck),
+         * und jeder Abruf waren bisher zwei Aufrufe bei Spotify - an
+         * der Sperre vorbei, die 2.6.0 eingefuehrt hat. Sperrt Spotify,
+         * zeigt das Panel den letzten Stand statt einer leeren Seite.
+         */
+        $daten = Music::queueSnapshot($app, $warteschlangeHolen);
+        $titel = is_array($daten['current'] ?? null) ? $daten['current'] : null;
 
-        $name = static fn (?array $eines): string => is_array($eines)
-            ? (string) ($eines['artists'][0]['name'] ?? '')
-            : '';
-
-        if (is_array($titel)) {
-            $uri = (string) ($titel['uri'] ?? '');
-            $wer = Wishes::wishedBy($app, $uri);
-
+        if ($titel !== null) {
             $zeilen[] = translate('music.panel.track');
             $zeilen[] = '     ' . (string) ($titel['name'] ?? '');
             $zeilen[] = '';
             $zeilen[] = translate('music.panel.artist');
-            $zeilen[] = '     ' . $name($titel);
+            $zeilen[] = '     ' . (string) ($titel['artists'] ?? '');
             $zeilen[] = '';
+
+            $wer = (string) ($titel['wishedBy'] ?? '');
 
             if ($wer !== '') {
                 $zeilen[] = translate('music.panel.by');
@@ -1132,28 +1141,14 @@ $router->get('/music/panel', static function () use ($app): Response {
         $zeilen[] = translate('music.panel.queue');
         $zeilen[] = '';
 
-        $warteschlange = $spotify->queue();
-        $eintraege = array_slice(
-            (array) (is_array($warteschlange) ? ($warteschlange['queue'] ?? []) : []),
-            0,
-            5
-        );
-
-        $uris = array_map(
-            static fn (array $eines): string => (string) ($eines['uri'] ?? ''),
-            array_filter($eintraege, 'is_array')
-        );
-
-        $wer = Wishes::wishedByMany($app, array_values($uris));
-
-        foreach ($eintraege as $eines) {
+        foreach (array_slice((array) ($daten['items'] ?? []), 0, 5) as $eines) {
             if (!is_array($eines)) {
                 continue;
             }
 
-            $zeilen[] = '   ' . $name($eines) . ' - ' . (string) ($eines['name'] ?? '');
+            $zeilen[] = '   ' . (string) ($eines['artists'] ?? '') . ' - ' . (string) ($eines['name'] ?? '');
 
-            $wunsch = $wer[(string) ($eines['uri'] ?? '')] ?? '';
+            $wunsch = (string) ($eines['wishedBy'] ?? '');
 
             if ($wunsch !== '') {
                 $zeilen[] = '      -> ' . translate('music.panel.from', ['name' => $wunsch]);
