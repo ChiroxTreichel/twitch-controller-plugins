@@ -285,7 +285,7 @@ final class TipAlert
         }
 
         /*
-         * Nach demselben Betrag, der auch im Text steht.
+         * Nach dem Bruttobetrag - im Text steht seit 1.1.1 das Netto.
          *
          * Nicht nach dem Netto: auf dem Ziel landet, was ankommt, aber
          * die Stufe ist ein Versprechen an den Spender - "ab 5 Euro
@@ -342,9 +342,16 @@ final class TipAlert
      */
     public static function values(array $spende): array
     {
+        // Im Text steht, was ANKOMMT: das Netto, wenn der Anbieter es
+        // nennt. Hat der Spender die Gebuehren uebernommen, ist das
+        // genau der Betrag, den er geben wollte; sonst der, der nach
+        // den Gebuehren bleibt. Der Test und die Vorschau kennen kein
+        // Netto und zeigen ihren Betrag.
+        $betrag = $spende['net'] ?? $spende['amount'] ?? 0;
+
         return [
             'name'    => (string) ($spende['name'] ?? ''),
-            'amount'  => number_format((float) ($spende['amount'] ?? 0), 2, ',', '.') . ' €',
+            'amount'  => number_format((float) $betrag, 2, ',', '.') . ' €',
             'message' => (string) ($spende['message'] ?? ''),
         ];
     }
