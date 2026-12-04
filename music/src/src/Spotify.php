@@ -82,10 +82,11 @@ final class Spotify
      * Laenger wird nicht gesperrt, egal was im Kopf steht.
      *
      * Ein verstuemmelter Wert soll das Plugin nicht fuer Wochen
-     * stilllegen. Nach einer Stunde fragt es wieder - und steht dann
-     * noch eine Sperre, kommt die naechste Zahl mit.
+     * stilllegen. Frueher war hier eine Stunde - aber verlangt Spotify
+     * mehr, haelt eine Nachfrage je Stunde die Sperre nur offen (so am
+     * 4. Dezember: zwoelf Stunden lang jede Stunde ein neues 429).
      */
-    private const BLOCK_MAX = 3600;
+    private const BLOCK_MAX = 86400;
 
     public function __construct(private readonly App $app)
     {
@@ -336,7 +337,8 @@ final class Spotify
             $this->app->log(
                 'Musik: Spotify ' . $methode . ' ' . $pfad . ' -> 429'
                 . ($grund === '' ? '' : ' (' . $grund . ')')
-                . ' - Pause fuer ' . $sekunden . ' s, bis ' . date('H:i:s', $bis)
+                . ' - Retry-After: ' . ($warten > 0 ? $warten . ' s' : 'keine Angabe')
+                . ' - Pause fuer ' . $sekunden . ' s, bis ' . date('d.m. H:i:s', $bis)
             );
 
             return false;
@@ -375,7 +377,7 @@ final class Spotify
      * Wie lange nach einem 429 Ruhe ist.
      *
      * Fuer sich, damit es sich ohne Spotify pruefen laesst: fehlt die
-     * Angabe oder ist sie Unsinn, eine Minute; mehr als eine Stunde
+     * Angabe oder ist sie Unsinn, eine Minute; mehr als einen Tag
      * nie.
      */
     public static function blockFor(int $retryAfter): int

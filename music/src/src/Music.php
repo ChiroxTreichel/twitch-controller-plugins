@@ -499,6 +499,31 @@ final class Music
         }
 
         $laeuft = (new Spotify($app))->currentlyPlaying();
+
+        return self::overlayStateFrom($app, is_array($laeuft) ? $laeuft : null);
+    }
+
+    /**
+     * Der Zustand fuers Overlay aus einer Antwort von
+     * /me/player/currently-playing, die schon da ist - der Worker holt
+     * sie einmal und braucht sie auch fuer die Warteschlange.
+     *
+     * @param array<string, mixed>|null $laeuft
+     * @return array{playing: bool, uri: string, name: string, artists: string, image: string, duration: int, progress: int, wishedBy: string}
+     */
+    public static function overlayStateFrom(App $app, ?array $laeuft): array
+    {
+        $leer = [
+            'playing'  => false,
+            'uri'      => '',
+            'name'     => '',
+            'artists'  => '',
+            'image'    => '',
+            'duration' => 0,
+            'progress' => 0,
+            'wishedBy' => '',
+        ];
+
         $titel = is_array($laeuft) ? ($laeuft['item'] ?? null) : null;
 
         if (!is_array($titel)) {
@@ -537,82 +562,166 @@ final class Music
     public const IDLE_POLL = 60;
 
     /**
-     * Wie lange eine Antwort fuer /music/queue gilt - in Sekunden.
+     * Wie alt die Warteschlange hoechstens wird, solange Musik laeuft -
+     * in Sekunden.
      *
-     * Jeder offene Tab der oeffentlichen Seite fragt alle zehn
-     * Sekunden. Vorher ging jede dieser Fragen mit drei Aufrufen an
-     * Spotify weiter; bei zehn Zuschauern mit offener Seite waren das
-     * 180 in der Minute. Jetzt holt einer, und alle bekommen dasselbe.
+     * Neu geholt wird sie sonst nur, wenn sich etwas aendert, das wir
+     * mitbekommen: ein neuer Titel (sieht der Worker) oder ein Wunsch
+     * (geht durch dieses Plugin). Was jemand direkt in Spotify
+     * einreiht, sieht nur diese Frist.
      */
-    public const QUEUE_TTL = 15;
-
-    /** Die Sperre, unter der genau EIN Aufruf die Warteschlange holt. */
-    private const QUEUE_LOCK_ID = 872341602;
+    public const QUEUE_REFRESH = 60;
 
     /**
-     * Die Warteschlange fuer die oeffentliche Seite - aus der
-     * Zwischenablage, solange sie frisch ist.
+     * Was Seite und Panel aus der Zwischenablage bekommen.
      *
-     * $holen bekommt die vorige Antwort (oder null) und liefert die
-     * neue. Es wird hoechstens einmal je QUEUE_TTL gerufen, egal wie
-     * viele Seiten gerade offen sind:
+     * Sie fragen Spotify nie selbst: die Zwischenablage fuellt der
+     * Worker (refreshQueue()), und ein Wunsch frischt sie gleich mit
+     * auf. Vorher holte jeder Abruf nach, sobald sie aelter als
+     * fuenfzehn Sekunden war - und das Steam Deck fragt alle drei
+     * Sekunden, rund um die Uhr.
      *
-     *   - frisch                -> die gespeicherte Antwort
-     *   - Spotify sperrt        -> die gespeicherte, so alt sie ist
-     *   - holt schon ein anderer -> die gespeicherte, statt zu warten
-     *   - sonst                 -> holen, speichern, zurueckgeben
-     *
-     * Die Sperre ist pg_try_advisory_lock und nicht die wartende
-     * Fassung: eine Seite, die auf eine andere wartet, bekaeme danach
-     * ohnehin nur dasselbe.
-     *
-     * @param callable(?array<string, mixed>): array<string, mixed> $holen
-     * @return array<string, mixed>
+     * @return array{current: ?array<string, mixed>, recent: list<array<string, mixed>>, items: list<array<string, mixed>>}
      */
-    public static function queueSnapshot(App $app, callable $holen): array
+    public static function queueData(App $app): array
     {
         $gespeichert = self::storedQueue($app);
-        $jetzt = time();
 
-        if ($gespeichert !== null && $gespeichert['at'] > $jetzt - self::QUEUE_TTL) {
-            return $gespeichert['data'];
+        return [
+            'current' => is_array($gespeichert['data']['current'] ?? null) ? $gespeichert['data']['current'] : null,
+            'recent'  => array_values((array) ($gespeichert['data']['recent'] ?? [])),
+            'items'   => array_values((array) ($gespeichert['data']['items'] ?? [])),
+        ];
+    }
+
+    /**
+     * Muss der Worker die Warteschlange jetzt neu holen?
+     *
+     * Ja, wenn es noch keine gibt, wenn ein anderer Titel laeuft als
+     * darin steht, oder wenn Musik laeuft und sie aelter ist als
+     * QUEUE_REFRESH. Laeuft nichts, aendert sich an ihr auch nichts,
+     * was jemand sehen muesste.
+     */
+    public static function queueDue(App $app, string $laufendeUri, bool $spielt): bool
+    {
+        $gespeichert = self::storedQueue($app);
+
+        if ($gespeichert === null) {
+            return true;
         }
 
-        if ($gespeichert !== null && self::blockedUntil($app) > $jetzt) {
-            return $gespeichert['data'];
+        $drin = (string) ($gespeichert['data']['current']['uri'] ?? '');
+
+        if ($drin !== $laufendeUri) {
+            return true;
         }
 
-        $haben = (int) $app->db->value('SELECT pg_try_advisory_lock(' . self::QUEUE_LOCK_ID . ')::int') === 1;
+        return $spielt && $gespeichert['at'] <= time() - self::QUEUE_REFRESH;
+    }
 
-        if (!$haben && $gespeichert !== null) {
-            return $gespeichert['data'];
+    /**
+     * Holt die Warteschlange bei Spotify und legt sie in die
+     * Zwischenablage.
+     *
+     * Ein Aufruf: /me/player/queue bringt den laufenden Titel als
+     * "currently_playing" gleich mit. "Zuletzt gespielt" kommt nur dazu,
+     * wenn ein anderer Titel laeuft als beim letzten Mal.
+     *
+     * Geht der Aufruf schief (Fehler, Sperre), bleibt die alte
+     * Zwischenablage stehen - eine leere Liste hiesse "nichts in der
+     * Warteschlange", und das stimmt dann nicht.
+     */
+    public static function refreshQueue(App $app, ?Spotify $spotify = null): bool
+    {
+        $spotify ??= new Spotify($app);
+        $roh = $spotify->queue();
+
+        if ($roh === false) {
+            return false;
         }
 
-        try {
-            if ($haben) {
-                // Wer die Sperre vor uns hatte, hat womoeglich gerade
-                // gespeichert - dann gilt das, und es bleibt still.
-                $app->settings->flush();
-                $gespeichert = self::storedQueue($app);
+        $vorige = self::storedQueue($app)['data'] ?? null;
 
-                if ($gespeichert !== null && $gespeichert['at'] > time() - self::QUEUE_TTL) {
-                    return $gespeichert['data'];
+        $aktuell = is_array($roh) && is_array($roh['currently_playing'] ?? null) ? $roh['currently_playing'] : null;
+
+        $eintraege = array_values(array_filter(
+            (array) (is_array($roh) ? ($roh['queue'] ?? []) : []),
+            'is_array'
+        ));
+
+        $uris = array_map(static fn (array $e): string => (string) ($e['uri'] ?? ''), $eintraege);
+
+        if ($aktuell !== null) {
+            $uris[] = (string) ($aktuell['uri'] ?? '');
+        }
+
+        $wer = Wishes::wishedByMany($app, $uris);
+
+        /*
+         * Nur was die Seite anzeigt. Spotify schickt zu jedem Titel
+         * eine Liste aller Laender, in denen er verfuegbar ist - das
+         * sind mehrere Kilobyte je Eintrag, und die Warteschlange hat
+         * zwanzig.
+         */
+        $schlank = static function (array $titel) use ($wer): array {
+            $uri = (string) ($titel['uri'] ?? '');
+
+            return [
+                'uri'      => $uri,
+                'id'       => (string) ($titel['id'] ?? ''),
+                'name'     => (string) ($titel['name'] ?? ''),
+                'artists'  => implode(', ', array_filter(array_map(
+                    static fn (array $a): string => (string) ($a['name'] ?? ''),
+                    (array) ($titel['artists'] ?? [])
+                ))),
+                'image'    => (string) ($titel['album']['images'][0]['url'] ?? ''),
+                'url'      => (string) ($titel['external_urls']['spotify'] ?? ''),
+                'wishedBy' => $wer[$uri] ?? '',
+            ];
+        };
+
+        $laufendeUri = $aktuell !== null ? (string) ($aktuell['uri'] ?? '') : '';
+
+        if (
+            $laufendeUri !== ''
+            && is_array($vorige)
+            && (string) ($vorige['current']['uri'] ?? '') === $laufendeUri
+            && is_array($vorige['recent'] ?? null)
+        ) {
+            $vorher = $vorige['recent'];
+        } elseif ($laufendeUri === '') {
+            // Laeuft nichts, gibt es auch kein "eben lief" zu holen.
+            $vorher = is_array($vorige['recent'] ?? null) ? $vorige['recent'] : [];
+        } else {
+            /*
+             * Spotify liefert hier Eintraege mit einem "track" darin,
+             * nicht den Titel selbst. Der laufende Titel steht dort
+             * auch schon, sobald er ein paar Sekunden laeuft - zweimal
+             * untereinander saehe nach Fehler aus.
+             */
+            $roh = [];
+            $zuletzt = $spotify->recent(4);
+
+            foreach ((array) (is_array($zuletzt) ? ($zuletzt['items'] ?? []) : []) as $eintrag) {
+                if (is_array($eintrag) && is_array($eintrag['track'] ?? null)
+                    && (string) ($eintrag['track']['uri'] ?? '') !== $laufendeUri) {
+                    $roh[] = $eintrag['track'];
                 }
             }
 
-            $daten = $holen($gespeichert['data'] ?? null);
-
-            $app->settings->set('queue_cache', (string) json_encode(
-                ['at' => time(), 'data' => $daten],
-                JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
-            ), self::scope());
-
-            return $daten;
-        } finally {
-            if ($haben) {
-                $app->db->value('SELECT pg_advisory_unlock(' . self::QUEUE_LOCK_ID . ')');
-            }
+            $vorher = array_map($schlank, array_slice($roh, 0, 3));
         }
+
+        $app->settings->set('queue_cache', (string) json_encode([
+            'at'   => time(),
+            'data' => [
+                'current' => $aktuell !== null ? $schlank($aktuell) : null,
+                'recent'  => array_values($vorher),
+                'items'   => array_map($schlank, $eintraege),
+            ],
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), self::scope());
+
+        return true;
     }
 
     /** @return array{at: int, data: array<string, mixed>}|null */

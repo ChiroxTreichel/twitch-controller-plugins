@@ -236,24 +236,33 @@ Antwortet Spotify mit **429**, steht im Kopf der Antwort, wie lange es
 Ruhe will (`Retry-After`). So lange geht **kein** Aufruf mehr hinaus,
 weder vom Worker noch von einer offenen Seite. Die Pause steht einmal
 im Log, mit Uhrzeit, und in den Einstellungen unter „Verbunden als …".
-Ohne Angabe ist es eine Minute, länger als eine Stunde nie.
+Ohne Angabe ist es eine Minute, länger als einen Tag nie. Im Log steht
+auch, was Spotify verlangt hat (`Retry-After: … s`).
 
 Das ist keine Kleinigkeit: wer während der Sperre weiterfragt, hält sie
 offen. Bis 2.5.0 fragte das Plugin einfach weiter, und eine Sperre lief
 so drei Wochen lang, obwohl die Verbindung stand.
 
-Damit es gar nicht erst so weit kommt, fragt das Plugin sparsamer:
+Damit es gar nicht erst so weit kommt, fragt **nur der Worker** bei
+Spotify nach. Öffentliche Seite und Panel lesen aus einer Zwischenablage,
+die er füllt – wie viele davon offen sind und wie oft sie fragen, ändert
+nichts an der Zahl der Aufrufe.
 
-| | vorher | jetzt |
-| --- | --- | --- |
-| Worker, wenn etwas läuft | alle 15 s | alle 15 s |
-| Worker, wenn nichts läuft | alle 15 s | einmal je Minute |
-| öffentliche Seite | 3 Aufrufe je offenem Tab alle 10 s | höchstens 2 alle 15 s, für alle Tabs zusammen |
+| | Aufrufe bei Spotify |
+| --- | --- |
+| Worker, wenn etwas läuft | 1 alle 15 s (laufender Titel) |
+| Warteschlange | bei neuem Titel, nach einem Wunsch, sonst einmal je Minute |
+| „Zuletzt gespielt" | nur bei neuem Titel |
+| Worker, wenn nichts läuft | 1 je Minute |
+| öffentliche Seite, Panel | keine |
 
-Die öffentliche Seite holt ihre Warteschlange aus einer gemeinsamen
-Zwischenablage. „Zuletzt gespielt" wird nur neu gefragt, wenn ein neuer
-Titel anfängt. Während einer Sperre zeigt die Seite den letzten Stand,
-und das Overlay behält seinen Titel.
+Das sind bei laufender Musik etwa 320–350 Aufrufe in der Stunde. Bis
+2.6.0 fragte jeder Abruf des Panels selbst nach – das Steam Deck alle
+drei Sekunden, gut 2.400 Aufrufe in der Stunde.
+
+Was jemand direkt in Spotify einreiht, steht nach höchstens einer
+Minute auf der Seite. Während einer Sperre zeigen Seite und Panel den
+letzten Stand, und das Overlay behält seinen Titel.
 
 ## Was das Plugin speichert
 
