@@ -26,8 +26,11 @@ final class Log
 {
     public const TABLE = 'subathon_log';
 
-    /** Die vier Arten, die das Programm kannte. */
-    public const KINDS = ['sub', 'gift', 'bits', 'donation', 'manual'];
+    /**
+     * Die Arten, die das Programm kannte - und 'throne': eine Spende
+     * ueber Throne, die im Verlauf als solche erkennbar sein soll.
+     */
+    public const KINDS = ['sub', 'gift', 'bits', 'donation', 'throne', 'manual'];
 
     /**
      * Einen Eintrag schreiben.

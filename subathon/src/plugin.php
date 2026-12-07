@@ -333,7 +333,8 @@ $hooks->on('core.event.stored', static function (array $event) use ($app, $melde
                 $app,
                 (int) round($betrag * 100),
                 $wer !== '' ? $wer : translate('subathon.anonymous'),
-                Subathon::multiplier($app, 'throne')
+                Subathon::multiplier($app, 'throne'),
+                'throne'
             );
             break;
 

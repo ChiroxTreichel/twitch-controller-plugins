@@ -70,6 +70,9 @@ final class Texts
 
             case 'donation':
                 return translate('subathon.kind.donation');
+
+            case 'throne':
+                return translate('subathon.kind.throne');
         }
 
         return translate('subathon.kind.manual');
@@ -94,6 +97,7 @@ final class Texts
                 return $menge . ' Bits';
 
             case 'donation':
+            case 'throne':
                 return number_format((float) $menge, 2, ',', '.') . ' €';
 
             case 'manual':
