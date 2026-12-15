@@ -31,7 +31,40 @@
         return knopf.closest('[data-off-list]');
     }
 
+    /*
+     * Die Zeitbedingung: nur die Felder zeigen, die zur Auswahl passen.
+     * Ohne Skript stehen alle da - gespeichert wird trotzdem nur, was
+     * passt.
+     */
+    function zeitFelder(block) {
+        var auswahl = block.querySelector('[data-time-mode]');
+        var art = auswahl ? auswahl.value : '';
+
+        block.querySelectorAll('[data-time-show]').forEach(function (feld) {
+            var arten = (feld.getAttribute('data-time-show') || '').split(' ');
+            feld.hidden = arten.indexOf(art) === -1;
+        });
+    }
+
+    function zeitAnhaengen() {
+        document.querySelectorAll('[data-time]').forEach(zeitFelder);
+    }
+
     function start() {
+        zeitAnhaengen();
+
+        document.addEventListener('change', function (ereignis) {
+            var ziel = ereignis.target;
+
+            if (ziel && ziel.matches && ziel.matches('[data-time-mode]')) {
+                var block = ziel.closest('[data-time]');
+
+                if (block) {
+                    zeitFelder(block);
+                }
+            }
+        });
+
         document.addEventListener('click', function (ereignis) {
             var ziel = ereignis.target;
 
@@ -199,4 +232,5 @@
 
     // Nach einem Formular ohne Seitenwechsel haengen die Felder neu.
     document.addEventListener('overlay:swapped', filterAnhaengen);
+    document.addEventListener('overlay:swapped', zeitAnhaengen);
 }());

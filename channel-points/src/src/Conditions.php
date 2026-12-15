@@ -38,6 +38,17 @@ final class Conditions
      */
     public static function automatic(array $belohnung): bool
     {
+        return self::streamRules($belohnung) || Schedule::active($belohnung);
+    }
+
+    /**
+     * Gibt es Bedingungen an Titel oder Kategorie? Die Zeitbedingung
+     * zaehlt hier nicht - sie gilt auch ohne Stream, siehe Schedule.
+     *
+     * @param array<string, mixed> $belohnung
+     */
+    public static function streamRules(array $belohnung): bool
+    {
         foreach (['title_on', 'game_on', 'title_off', 'game_off'] as $feld) {
             if (self::items($belohnung[$feld] ?? null) !== []) {
                 return true;
@@ -131,7 +142,26 @@ final class Conditions
      */
     public static function evaluate(array $felder, array $stream): ?bool
     {
-        if (!self::automatic($felder)) {
+        /*
+         * Die Zeit ist eine Meinung neben Titel und Kategorie, und es
+         * gilt dieselbe Regel: aus schlaegt an. Sie spricht auch ohne
+         * Stream mit - Titel und Kategorie dagegen nicht.
+         */
+        return self::combine([
+            Schedule::opinion($felder),
+            self::evaluateStream($felder, $stream),
+        ]);
+    }
+
+    /**
+     * Was Titel und Kategorie sagen.
+     *
+     * @param array<string, mixed> $felder
+     * @param array{live: bool, title: string, game: string} $stream
+     */
+    private static function evaluateStream(array $felder, array $stream): ?bool
+    {
+        if (!self::streamRules($felder)) {
             return null;
         }
 
@@ -308,7 +338,21 @@ final class Conditions
             return translate('channel_points.why.manual');
         }
 
-        if (empty($stream['live'])) {
+        /*
+         * Sagt eine Zeitbedingung aus, steht das zuerst - sie gilt
+         * auch ohne Stream, und sie schlaegt alles andere.
+         */
+        if (Schedule::opinion($belohnung) === false) {
+            return translate('channel_points.why.time_off', ['rule' => Schedule::describe($belohnung)]);
+        }
+
+        foreach (Groups::forReward($gruppen, (string) ($belohnung['id'] ?? '')) as $gruppe) {
+            if (!empty($gruppe['enabled']) && Schedule::opinion($gruppe) === false) {
+                return translate('channel_points.why.group_off', ['group' => (string) $gruppe['name']]);
+            }
+        }
+
+        if (empty($stream['live']) && self::decide($belohnung, $stream, $gruppen) === null) {
             return translate('channel_points.why.offline');
         }
 
@@ -323,6 +367,11 @@ final class Conditions
             return translate('channel_points.why.group_off', [
                 'group' => (string) $sperrt['name'],
             ]);
+        }
+
+        if (empty($stream['live'])) {
+            // Ohne Stream kann nur noch die Zeit "an" gesagt haben.
+            return translate('channel_points.why.time_on');
         }
 
         return self::decide($belohnung, $stream, $gruppen) === true

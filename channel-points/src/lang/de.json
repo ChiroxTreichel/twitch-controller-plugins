@@ -107,6 +107,19 @@
     "channel_points.stream": "Stream:",
     "channel_points.stream.live": "läuft",
     "channel_points.stream.offline": "läuft gerade nicht – es wird nichts geschaltet.",
+    "channel_points.time.at": "Datum und Uhrzeit",
+    "channel_points.time.desc_between": "nur zwischen %{from} und %{to} Uhr",
+    "channel_points.time.desc_from": "erst ab %{time}",
+    "channel_points.time.desc_until": "entfernt ab %{time}",
+    "channel_points.time.end": "Bis",
+    "channel_points.time.head": "Zeit",
+    "channel_points.time.hint": "Gilt auch, wenn kein Stream läuft, und schlägt alles andere: sagt die Zeit „aus“, bleibt die Belohnung aus, egal was Titel und Kategorie sagen. „Zeige zwischen“ darf über Mitternacht gehen (18:00 bis 02:00).",
+    "channel_points.time.mode": "Zeitbedingung",
+    "channel_points.time.mode_between": "Zeige zwischen",
+    "channel_points.time.mode_from": "Zeige erst ab",
+    "channel_points.time.mode_none": "Keine",
+    "channel_points.time.mode_until": "Entferne ab",
+    "channel_points.time.start": "Von",
     "channel_points.toggle_hint": "Automatisches Schalten nach Titel und Kategorie",
     "channel_points.turned_off": "Das automatische Schalten ist aus. Belohnungen lassen sich weiter von Hand ändern.",
     "channel_points.turned_on": "Das automatische Schalten ist an.",
@@ -120,5 +133,7 @@
     "channel_points.why.manual": "Keine Bedingungen eingetragen – diese Belohnung wird nicht automatisch geschaltet.",
     "channel_points.why.off": "Passt nicht zum laufenden Stream – sie gehört ausgeschaltet.",
     "channel_points.why.offline": "Es läuft kein Stream. Der Stand bleibt, wie er ist.",
-    "channel_points.why.on": "Passt zum laufenden Stream – sie gehört eingeschaltet."
+    "channel_points.why.on": "Passt zum laufenden Stream – sie gehört eingeschaltet.",
+    "channel_points.why.time_off": "Die Zeitbedingung schaltet sie aus (%{rule}).",
+    "channel_points.why.time_on": "Es läuft kein Stream, aber die Zeitbedingung schaltet sie ein."
 }

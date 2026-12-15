@@ -107,6 +107,19 @@
     "channel_points.stream": "Stream:",
     "channel_points.stream.live": "live",
     "channel_points.stream.offline": "not running – nothing is being switched.",
+    "channel_points.time.at": "Date and time",
+    "channel_points.time.desc_between": "only between %{from} and %{to}",
+    "channel_points.time.desc_from": "not before %{time}",
+    "channel_points.time.desc_until": "removed from %{time}",
+    "channel_points.time.end": "To",
+    "channel_points.time.head": "Time",
+    "channel_points.time.hint": "Applies even when no stream is running and beats everything else: if the time says “off”, the reward stays off whatever title and category say. “Show between” may span midnight (18:00 to 02:00).",
+    "channel_points.time.mode": "Time condition",
+    "channel_points.time.mode_between": "Show between",
+    "channel_points.time.mode_from": "Show from",
+    "channel_points.time.mode_none": "None",
+    "channel_points.time.mode_until": "Remove from",
+    "channel_points.time.start": "From",
     "channel_points.toggle_hint": "Switch automatically by title and category",
     "channel_points.turned_off": "Automatic switching is off. Rewards can still be changed by hand.",
     "channel_points.turned_on": "Automatic switching is on.",
@@ -120,5 +133,7 @@
     "channel_points.why.manual": "No conditions entered – this reward is not switched automatically.",
     "channel_points.why.off": "Does not match the running stream – it belongs off.",
     "channel_points.why.offline": "No stream is running. Everything stays as it is.",
-    "channel_points.why.on": "Matches the running stream – it belongs on."
+    "channel_points.why.on": "Matches the running stream – it belongs on.",
+    "channel_points.why.time_off": "The time condition switches it off (%{rule}).",
+    "channel_points.why.time_on": "No stream is running, but the time condition switches it on."
 }

@@ -28,6 +28,7 @@ use TwitchController\Plugin\ChannelPoints\Groups;
 use TwitchController\Plugin\ChannelPoints\RewardApi;
 use TwitchController\Plugin\ChannelPoints\Rewards;
 use TwitchController\Plugin\ChannelPoints\Runner;
+use TwitchController\Plugin\ChannelPoints\Schedule;
 use TwitchController\Plugin\ChannelPoints\Stream;
 use TwitchController\Plugin\ChannelPoints\Sync;
 
@@ -280,6 +281,10 @@ $ausFormular = static function (Request $request): array {
         // weg, und genau eine leere zeigt die Oberflaeche immer an.
         'title_off'     => is_array($request->post['title_off'] ?? null) ? $request->post['title_off'] : [],
         'game_off'      => is_array($request->post['game_off'] ?? null) ? $request->post['game_off'] : [],
+        'time_mode'     => (string) $request->input('time_mode'),
+        'time_at'       => (string) $request->input('time_at'),
+        'time_start'    => (string) $request->input('time_start'),
+        'time_end'      => (string) $request->input('time_end'),
     ];
 };
 
@@ -353,6 +358,10 @@ $router->post('/chat/points', static function (Request $request) use ($app, $zur
             'game_on'   => (string) $request->input('game_on'),
             'title_off' => is_array($request->post['title_off'] ?? null) ? $request->post['title_off'] : [],
             'game_off'  => is_array($request->post['game_off'] ?? null) ? $request->post['game_off'] : [],
+            'time_mode'  => (string) $request->input('time_mode'),
+            'time_at'    => (string) $request->input('time_at'),
+            'time_start' => (string) $request->input('time_start'),
+            'time_end'   => (string) $request->input('time_end'),
         ];
 
         if (trim($eingabe['name']) === '') {
@@ -512,6 +521,10 @@ $router->post('/chat/points', static function (Request $request) use ($app, $zur
         $vorher['game_on'] = $eingabe['game_on'];
         $vorher['title_off'] = $eingabe['title_off'];
         $vorher['game_off'] = $eingabe['game_off'];
+
+        foreach (Schedule::FIELDS as $feld) {
+            $vorher[$feld] = $eingabe[$feld];
+        }
 
         Rewards::put($app, $vorher);
 

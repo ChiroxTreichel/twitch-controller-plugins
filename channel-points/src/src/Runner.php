@@ -66,7 +66,17 @@ final class Runner
 
         $stream = (new Stream($this->app))->refreshed();
 
-        if (!$stream['live']) {
+        /*
+         * Ohne Stream sagen Titel und Kategorie nichts - wohl aber eine
+         * Zeitbedingung. Deshalb geht es auch offline weiter;
+         * Conditions::evaluate() laesst die Stream-Regeln dann aussen
+         * vor. Ohne jede Zeitbedingung bliebe es beim alten: offline
+         * wird nichts geschaltet.
+         */
+        if (!$stream['live'] && array_filter(
+            array_merge($alle, $gruppen),
+            static fn (array $x): bool => Schedule::active($x)
+        ) === []) {
             return;
         }
 
@@ -103,7 +113,7 @@ final class Runner
                 'Kanalpunkte: "%s" %s (%s)',
                 (string) $belohnung['title'],
                 $soll ? 'eingeschaltet' : 'ausgeschaltet',
-                $stream['game'] !== '' ? $stream['game'] : $stream['title']
+                !$stream['live'] ? 'Zeit' : ($stream['game'] !== '' ? $stream['game'] : $stream['title'])
             ));
         }
 

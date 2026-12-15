@@ -253,7 +253,7 @@ final class Rewards
             'game_on'       => self::cut(trim((string) ($eingabe['game_on'] ?? '')), 200),
             'title_off'     => self::entries($eingabe['title_off'] ?? null),
             'game_off'      => self::entries($eingabe['game_off'] ?? null),
-        ];
+        ] + Schedule::normalize($eingabe);
     }
 
     /**
@@ -553,7 +553,7 @@ final class Rewards
             'game_on'       => (string) ($bisher['game_on'] ?? ''),
             'title_off'     => $bisher['title_off'] ?? [],
             'game_off'      => $bisher['game_off'] ?? [],
-        ]);
+        ] + array_intersect_key($bisher, array_flip(Schedule::FIELDS)));
     }
 
     /**

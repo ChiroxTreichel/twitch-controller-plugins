@@ -236,6 +236,52 @@ $bedingungen = static function (array $b, bool $darfAendern) use ($e, $ausListe)
         im Dialog scrollt, soll nicht erst die Ueberschrift lesen
         muessen, um zu wissen, wo er gerade ist.
     */ ?>
+    <?php
+    /*
+        Die Zeitbedingung. Eine Auswahl, und je nach Auswahl ein
+        Zeitpunkt (Datum und Uhrzeit) oder zwei Uhrzeiten. Das Skript
+        blendet aus, was zur Auswahl nicht passt; ohne Skript stehen
+        alle Felder da und gespeichert wird nur, was passt - siehe
+        Schedule::normalize().
+    */
+    $zeitArt = (string) ($b['time_mode'] ?? '');
+    ?>
+    <div class="cp-cond cp-cond-time" data-time>
+        <h4 class="cp-cond-head"><?= $e(translate('channel_points.time.head')) ?></h4>
+        <p class="hint"><?= $e(translate('channel_points.time.hint')) ?></p>
+
+        <div class="row">
+            <label class="field">
+                <span class="hint"><?= $e(translate('channel_points.time.mode')) ?></span>
+                <select class="input" name="time_mode" data-time-mode <?= $darfAendern ? '' : 'disabled' ?>>
+                    <?php foreach (['' => 'none', 'from' => 'from', 'until' => 'until', 'between' => 'between'] as $wert => $text): ?>
+                        <option value="<?= $e($wert) ?>" <?= $zeitArt === $wert ? 'selected' : '' ?>>
+                            <?= $e(translate('channel_points.time.mode_' . $text)) ?>
+                        </option>
+                    <?php endforeach ?>
+                </select>
+            </label>
+
+            <label class="field" data-time-show="from until">
+                <span class="hint"><?= $e(translate('channel_points.time.at')) ?></span>
+                <input class="input" type="datetime-local" name="time_at"
+                       value="<?= $e((string) ($b['time_at'] ?? '')) ?>" <?= $darfAendern ? '' : 'disabled' ?>>
+            </label>
+
+            <label class="field" data-time-show="between">
+                <span class="hint"><?= $e(translate('channel_points.time.start')) ?></span>
+                <input class="input" type="time" name="time_start"
+                       value="<?= $e((string) ($b['time_start'] ?? '')) ?>" <?= $darfAendern ? '' : 'disabled' ?>>
+            </label>
+
+            <label class="field" data-time-show="between">
+                <span class="hint"><?= $e(translate('channel_points.time.end')) ?></span>
+                <input class="input" type="time" name="time_end"
+                       value="<?= $e((string) ($b['time_end'] ?? '')) ?>" <?= $darfAendern ? '' : 'disabled' ?>>
+            </label>
+        </div>
+    </div>
+
     <div class="cp-cond cp-cond-on">
         <h4 class="cp-cond-head"><?= $e(translate('channel_points.cond.on')) ?></h4>
         <p class="hint"><?= $e(translate('channel_points.cond.on_hint')) ?></p>

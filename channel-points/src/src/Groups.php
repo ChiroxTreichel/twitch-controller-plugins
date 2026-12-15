@@ -295,7 +295,7 @@ final class Groups
             'game_on'   => Rewards::cut(trim((string) ($eingabe['game_on'] ?? '')), 200),
             'title_off' => Rewards::entries($eingabe['title_off'] ?? null),
             'game_off'  => Rewards::entries($eingabe['game_off'] ?? null),
-        ];
+        ] + Schedule::normalize($eingabe);
     }
 
     /**

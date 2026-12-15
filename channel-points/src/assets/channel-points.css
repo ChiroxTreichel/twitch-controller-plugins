@@ -358,6 +358,11 @@
     background: color-mix(in srgb, var(--error) 7%, transparent);
 }
 
+.cp-cond-time {
+    border-left-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+
 .cp-cond-head {
     margin: 0 0 2px;
     font-size: 0.95rem;
@@ -379,6 +384,15 @@
 
 .cp-cond-off .cp-cond-head {
     color: var(--error);
+}
+
+.cp-cond-time .cp-cond-head {
+    color: var(--accent);
+}
+
+.cp-cond-time .cp-cond-head::before {
+    /* Eine Uhr: die Zeit kann an- und ausschalten. */
+    content: "\23F2";
 }
 
 .cp-cond-off .cp-cond-head::before {
@@ -417,4 +431,9 @@
 
 .cp-add {
     margin-top: 8px;
+}
+
+/* Felder der Zeitbedingung, die zur Auswahl nicht passen. */
+.cp-cond-time [hidden] {
+    display: none;
 }
