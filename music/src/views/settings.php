@@ -30,6 +30,8 @@
  * @var bool $connected
  * @var string $account
  * @var int $blockedUntil
+ * @var int $testUntil    Bis wann der Test-Modus laeuft, 0 wenn aus
+ * @var bool $live        Ist der Kanal gerade live?
  * @var string $redirectUri
  * @var string $publicUrl
  * @var string $panelUrl
@@ -153,6 +155,53 @@
 </div>
 
 <?php /* ---------------------------------------------------------- */ ?>
+<?php /*
+    Test-Modus. Gefragt wird Spotify nur im Stream; zum Ausprobieren
+    ohne Stream tut der Schalter fuenf Minuten lang so, als liefe einer.
+    Der Schalter schickt beim Umlegen selbst ab, wie in den
+    Systemeinstellungen.
+*/ ?>
+<?php if ($connected): ?>
+<div class="card">
+    <div class="card-head">
+        <h2><?= $e(translate('music.test_mode.title')) ?></h2>
+    </div>
+
+    <p class="hint"><?= $e(translate('music.test_mode.hint')) ?></p>
+
+    <?php if ($canEdit): ?>
+        <form method="post" action="<?= $e($url('/display/music/settings')) ?>">
+            <input type="hidden" name="csrf" value="<?= $e($csrf) ?>">
+            <input type="hidden" name="action" value="test_mode">
+
+            <label class="switch-field">
+                <input type="checkbox" name="enabled" value="1"
+                       onchange="this.form.submit()"
+                       <?= $testUntil > 0 ? 'checked' : '' ?>>
+                <span class="switch-track"><span class="switch-knob"></span></span>
+                <span><?= $e(translate('music.test_mode.title')) ?></span>
+            </label>
+
+            <noscript>
+                <button class="btn btn-small" type="submit" style="margin-top:8px;">
+                    <?= $e(translate('common.save')) ?>
+                </button>
+            </noscript>
+        </form>
+    <?php endif ?>
+
+    <p class="hint" style="margin-top:10px;">
+        <?php if ($testUntil > 0): ?>
+            <strong><?= $e(translate('music.test_mode.until', ['time' => date('H:i', $testUntil)])) ?></strong>
+        <?php elseif ($live): ?>
+            <?= $e(translate('music.test_mode.live')) ?>
+        <?php else: ?>
+            <?= $e(translate('music.test_mode.offline')) ?>
+        <?php endif ?>
+    </p>
+</div>
+<?php endif ?>
+
 <form method="post" action="<?= $e($url('/display/music/settings')) ?>">
     <input type="hidden" name="csrf" value="<?= $e($csrf) ?>">
     <input type="hidden" name="action" value="save">

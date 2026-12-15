@@ -169,5 +169,12 @@
     "music.width": "Width (px)",
     "music.wishes": "Recently requested",
     "music.wishes_empty": "Nobody has requested anything yet.",
-    "music.wishing": "Song requests"
+    "music.wishing": "Song requests",
+    "music.test_mode.title": "Test mode",
+    "music.test_mode.hint": "Spotify is only polled while you are live – otherwise overlay, request page and panel keep the last state. Test mode acts as if you were live and turns itself off after 5 minutes.",
+    "music.test_mode.until": "Test mode on until %{time} – Spotify is polled as during a stream.",
+    "music.test_mode.live": "You are live – Spotify is being polled.",
+    "music.test_mode.offline": "You are not live – Spotify is not being polled right now.",
+    "music.test_mode.on": "Test mode on – for 5 minutes, as if you were live.",
+    "music.test_mode.off": "Test mode off."
 }

@@ -6,6 +6,7 @@ namespace TwitchController\Plugin\Music;
 
 use TwitchController\Core\App;
 use TwitchController\Core\Config\Settings;
+use TwitchController\Core\Twitch\TokenStore;
 
 /**
  * ===================================================================
@@ -748,6 +749,112 @@ final class Music
     public static function blockedUntil(App $app): int
     {
         return $app->settings->int('blocked_until', 0, self::scope());
+    }
+
+    // -----------------------------------------------------------------
+    //  Live oder nicht - und der Test-Modus
+    // -----------------------------------------------------------------
+
+    /**
+     * Wie lange der Test-Modus an bleibt, in Sekunden. Danach geht er
+     * von selbst aus: vergessen bleibt er sonst die Nacht ueber an, und
+     * das Plugin fragt Spotify wieder rund um die Uhr.
+     */
+    public const TEST_MODE_SECONDS = 300;
+
+    /**
+     * Wie lange ein ueber Helix geholter Live-Stand gilt. Den Wechsel
+     * melden ohnehin stream.online / .offline sofort; Helix ist nur der
+     * Rueckfall, etwa nach einem Update mitten im Stream.
+     */
+    private const LIVE_REFRESH_SECONDS = 300;
+
+    /**
+     * Darf der Worker Spotify gerade fragen?
+     *
+     * Nur waehrend des Streams oder im Test-Modus. Ausserhalb hoert
+     * niemand zu, und jeder Aufruf zaehlt gegen das Kontingent, das
+     * Spotify im November und Dezember mehrmals dichtgemacht hat.
+     */
+    public static function shouldPoll(App $app): bool
+    {
+        return self::testModeActive($app) || self::live($app);
+    }
+
+    /** Bis wann der Test-Modus laeuft (Unix-Zeit), 0 wenn aus. */
+    public static function testModeUntil(App $app): int
+    {
+        $bis = $app->settings->int('test_mode_until', 0, self::scope());
+
+        return $bis > time() ? $bis : 0;
+    }
+
+    public static function testModeActive(App $app): bool
+    {
+        return self::testModeUntil($app) > 0;
+    }
+
+    public static function setTestMode(App $app, bool $an): void
+    {
+        $app->settings->set('test_mode_until', $an ? time() + self::TEST_MODE_SECONDS : 0, self::scope());
+
+        if ($an) {
+            // Gleich beim naechsten Takt fragen, nicht erst nach der
+            // Minute Leerlauf.
+            $app->settings->set('next_poll', 0, self::scope());
+        }
+    }
+
+    /**
+     * Ist der eigene Kanal live?
+     *
+     * Aus den Events stream.online / .offline (siehe setLive()), mit
+     * Helix als Rueckfall hoechstens alle fuenf Minuten - so wie beim
+     * Auto-Shoutout.
+     */
+    public static function live(App $app): bool
+    {
+        $stand = $app->settings->bool('live', false, self::scope());
+        $geprueft = $app->settings->int('live_checked_at', 0, self::scope());
+
+        if (time() - $geprueft < self::LIVE_REFRESH_SECONDS) {
+            return $stand;
+        }
+
+        $kanalId = $app->settings->string('twitch_broadcaster_id');
+        if ($kanalId === '') {
+            return false;
+        }
+
+        try {
+            $antwort = $app->twitch->api()
+                ->as(TokenStore::BROADCASTER)
+                ->get('streams', ['user_id' => $kanalId]);
+        } catch (\Throwable) {
+            return $stand;
+        }
+
+        if (!$antwort->ok()) {
+            return $stand;
+        }
+
+        $laeuft = is_array($antwort->json['data'][0] ?? null);
+        self::setLive($app, $laeuft);
+
+        return $laeuft;
+    }
+
+    public static function setLive(App $app, bool $an): void
+    {
+        $vorher = $app->settings->bool('live', false, self::scope());
+
+        $app->settings->set('live', $an, self::scope());
+        $app->settings->set('live_checked_at', time(), self::scope());
+
+        if ($an && !$vorher) {
+            // Stream faengt an: sofort fragen.
+            $app->settings->set('next_poll', 0, self::scope());
+        }
     }
 
     // -----------------------------------------------------------------

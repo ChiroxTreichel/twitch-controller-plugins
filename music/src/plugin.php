@@ -232,6 +232,15 @@ $hooks->on('cron.tick', static function () use ($app): void {
     }
 
     /*
+     * Nur im Stream - oder im Test-Modus, der so tut, als liefe einer.
+     * Offline bleibt alles beim letzten Stand: Overlay, Seite und Panel
+     * zeigen, was zuletzt lief, und Spotify bekommt keinen Aufruf.
+     */
+    if (!Music::shouldPoll($app)) {
+        return;
+    }
+
+    /*
      * Laeuft nichts, reicht ein Blick je Minute. Alle fuenfzehn
      * Sekunden rund um die Uhr waren gut 5.700 Aufrufe am Tag allein
      * hierfuer, die meisten davon nachts bei geschlossenem Player -
@@ -286,6 +295,16 @@ $hooks->on('cron.tick', static function () use ($app): void {
     if ($merker !== $app->settings->string('overlay_state', '', Music::scope())) {
         $app->settings->set('overlay_state', $merker, Music::scope());
         (new Bus($app))->send(Music::SLUG, $zustand);
+    }
+});
+
+// Streamstart und -ende: abonniert der Kern ohnehin. Damit weiss der
+// Takt sofort, ob er fragen darf, ohne Twitch selbst zu fragen.
+$hooks->on('core.event.stored', static function (array $event) use ($app): void {
+    $typ = (string) ($event['event_type'] ?? '');
+
+    if ($typ === 'twitch.stream.online' || $typ === 'twitch.stream.offline') {
+        Music::setLive($app, $typ === 'twitch.stream.online');
     }
 });
 
@@ -540,6 +559,8 @@ $router->get('/display/music/settings', static function (Request $request) use (
         'connected'   => Music::isConnected($app),
         'account'     => Music::accountName($app),
         'blockedUntil' => Music::blockedUntil($app),
+        'testUntil'   => Music::testModeUntil($app),
+        'live'        => Music::live($app),
         'redirectUri' => Music::redirectUri($app),
         'publicUrl'   => $app->url('/music'),
         'panelUrl'    => $app->url('/music/panel'),
@@ -611,6 +632,18 @@ $router->post('/display/music/settings', static function (Request $request) use 
             Music::setRules($app, (string) $request->input('rules'));
 
             return $zurueckEinstellungen($app, translate('music.saved'));
+
+        /*
+         * Test-Modus: tut fuenf Minuten lang so, als waere der Stream
+         * live - und geht dann von selbst aus.
+         */
+        case 'test_mode':
+            Music::setTestMode($app, $request->input('enabled') !== '');
+
+            return $zurueckEinstellungen(
+                $app,
+                translate(Music::testModeActive($app) ? 'music.test_mode.on' : 'music.test_mode.off')
+            );
 
         case 'credentials':
             $app->settings->set('client_id', trim($request->input('client_id')), Music::scope());

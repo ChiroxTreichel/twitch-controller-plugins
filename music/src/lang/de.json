@@ -169,5 +169,12 @@
     "music.width": "Breite (px)",
     "music.wishes": "Zuletzt gewünscht",
     "music.wishes_empty": "Bisher hat sich niemand etwas gewünscht.",
-    "music.wishing": "Songwünsche"
+    "music.wishing": "Songwünsche",
+    "music.test_mode.title": "Test-Modus",
+    "music.test_mode.hint": "Spotify wird nur abgefragt, während du live bist – sonst stehen Overlay, Wunschseite und Panel auf dem letzten Stand. Der Test-Modus tut so, als wärst du live, und geht nach 5 Minuten von selbst aus.",
+    "music.test_mode.until": "Test-Modus an bis %{time} Uhr – Spotify wird abgefragt wie im Stream.",
+    "music.test_mode.live": "Du bist live – Spotify wird abgefragt.",
+    "music.test_mode.offline": "Du bist nicht live – Spotify wird gerade nicht abgefragt.",
+    "music.test_mode.on": "Test-Modus an – für 5 Minuten, als wärst du live.",
+    "music.test_mode.off": "Test-Modus aus."
 }
