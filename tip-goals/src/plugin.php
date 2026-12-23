@@ -35,6 +35,7 @@ declare(strict_types=1);
  * @var \TwitchController\Core\Plugin\Manifest $plugin
  */
 
+use Throwable;
 use TwitchController\Core\Http\Request;
 use TwitchController\Core\Http\Response;
 use TwitchController\Plugin\Alerts\Alerts;
@@ -45,6 +46,7 @@ use TwitchController\Plugin\TipGoals\Providers;
 use TwitchController\Plugin\TipGoals\PublicPage;
 use TwitchController\Plugin\TipGoals\TipAlert;
 use TwitchController\Plugin\TipGoals\TipGoals;
+use TwitchController\Plugin\TipGoals\Webhooks;
 
 // -------------------------------------------------------------------
 //  Rechte
@@ -66,6 +68,7 @@ $hooks->on('permissions.catalog', static function (array $catalog): array {
 // -------------------------------------------------------------------
 $hooks->on('admin.assets', static function (array $assets) use ($app): array {
     $assets['css'][] = $app->asset('/plugin/tip-goals/assets/tip-goals.css');
+    $assets['js'][] = $app->asset('/plugin/tip-goals/assets/webhooks.js');
 
     return $assets;
 });
@@ -155,6 +158,15 @@ $hooks->on('goals.stamp', static function (mixed $stempel) use ($app): int {
 // Gedrosselt in Donations::cleanup(): hoechstens einmal am Tag.
 $hooks->on('cron.tick', static function () use ($app): void {
     Donations::cleanup($app);
+
+    // Faellige Webhook-Zustellungen: neue sofort, gescheiterte nach
+    // Webhooks::BACKOFF. Eigener Fang, damit das Aufraeumen davor und
+    // andere Plugins danach nicht leiden.
+    try {
+        Webhooks::deliverDue($app);
+    } catch (Throwable $e) {
+        $app->log(TipGoals::SLUG . ': Webhooks nicht zugestellt: ' . $e->getMessage());
+    }
 });
 
 // -------------------------------------------------------------------
@@ -743,3 +755,78 @@ $router->post('/display/alerts/tips', static function (Request $request) use ($a
 
     return $zurueck(null, translate('common.error.unknown_action'));
 }, ['auth' => true]);
+
+// -------------------------------------------------------------------
+//  Webhooks
+// -------------------------------------------------------------------
+// Eigene Seite in der Reiterreihe der Einstellungen, wie das Aussehen.
+// Ansehen mit View, alles andere - auch Testen und erneut Senden, beides
+// schickt etwas hinaus - mit Edit.
+$zurueckHooks = static function (array $query = []) use ($app): Response {
+    return Response::redirect(
+        $app->url('/display/goals/tips/webhooks') . ($query === [] ? '' : '?' . http_build_query($query))
+    );
+};
+
+$router->get('/display/goals/tips/webhooks', static function (Request $request) use ($app, $plugin): Response {
+    return Response::html($app->view->from($plugin->directory . '/views')->render('webhooks', [
+        'title'     => translate('tips.webhooks'),
+        'active'    => 'display/goals',
+        'hooks'     => Webhooks::all($app),
+        'problems'  => Webhooks::problems($app),
+        'delivered' => Webhooks::deliveredCount($app),
+        'example'   => Webhooks::encode(Webhooks::payload([
+            'provider'            => 'paypal',
+            'provider_tx'         => '7J136679DE415422E',
+            'token'               => 'a1b2c3d4e5f6',
+            'twitch_user_id'      => '39023214',
+            'twitch_login'        => 'zuschauer',
+            'twitch_display_name' => 'Zuschauer',
+            'anonymous'           => false,
+            'amount_eur'          => 5.00,
+            'net_eur'             => 4.48,
+            'message'             => 'Viel Spaß!',
+            'goal_id'             => 3,
+            'captured_at'         => '2026-12-23T18:30:00+00:00',
+        ])),
+        'canEdit'   => permission('TipGoals.Global.Edit'),
+        'csrf'      => $app->auth->csrfToken(),
+        'notice'    => (string) $request->get('notice'),
+        'error'     => (string) $request->get('error'),
+    ]));
+}, ['auth' => true, 'permission' => 'TipGoals.Global.View']);
+
+$router->post('/display/goals/tips/webhooks', static function (Request $request) use ($app, $zurueckHooks): Response {
+    if (!$app->auth->checkCsrf($request->input('csrf'))) {
+        return $zurueckHooks(['error' => translate('common.error.form_expired')]);
+    }
+
+    if (!permission('TipGoals.Global.Edit')) {
+        return $zurueckHooks(['error' => translate('common.error.no_permission')]);
+    }
+
+    switch ($request->input('action')) {
+        case 'save':
+            $zeilen = $request->post['hooks'] ?? [];
+            $fehler = Webhooks::save($app, is_array($zeilen) ? array_values(array_filter($zeilen, 'is_array')) : []);
+
+            return $fehler === ''
+                ? $zurueckHooks(['notice' => translate('tips.webhooks.saved')])
+                : $zurueckHooks(['error' => $fehler]);
+
+        case 'test':
+            $ergebnis = Webhooks::test($app, (int) $request->input('id'));
+
+            return $zurueckHooks($ergebnis['ok']
+                ? ['notice' => translate('tips.webhooks.test_ok', ['answer' => $ergebnis['text']])]
+                : ['error' => translate('tips.webhooks.test_failed', ['answer' => $ergebnis['text']])]);
+
+        case 'resend':
+            Webhooks::resend($app, (int) $request->input('id'));
+
+            return $zurueckHooks(['notice' => translate('tips.webhooks.resent')]);
+    }
+
+    return $zurueckHooks(['error' => translate('common.error.unknown_action')]);
+}, ['auth' => true]);
+

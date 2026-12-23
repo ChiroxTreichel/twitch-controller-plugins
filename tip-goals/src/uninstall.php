@@ -18,5 +18,7 @@ declare(strict_types=1);
  * @var \TwitchController\Core\Database\Db $db
  */
 
+$db->run('DROP TABLE IF EXISTS tip_webhook_deliveries');
+$db->run('DROP TABLE IF EXISTS tip_webhooks');
 $db->run('DROP TABLE IF EXISTS tip_donations');
 $db->run('DROP TABLE IF EXISTS tip_goals');

@@ -212,6 +212,16 @@ final class Donations
             'goal_id'  => $spende['goal_id'],
         ]);
 
+        // An die Webhooks melden. Nur anlegen - verschickt wird im
+        // naechsten Takt des Workers, damit der Spender nicht auf einen
+        // fremden Server wartet. Eigener Fang: die Spende ist gebucht,
+        // ein Fehler hier darf daran nichts aendern.
+        try {
+            Webhooks::enqueue($app, $merker);
+        } catch (\Throwable $e) {
+            $app->log(TipGoals::SLUG . ': Webhook-Zustellung nicht angelegt: ' . $e->getMessage());
+        }
+
         $app->log(TipGoals::SLUG . ': Spende ueber ' . number_format($brutto, 2, '.', '')
             . ' von ' . $spende['twitch_login'] . ' via ' . $spende['provider'] . ' gebucht.');
 
@@ -242,6 +252,8 @@ final class Donations
                 SET status = \'expired\'
               WHERE status IN (\'open\', \'pending\') AND expires_at < now()'
         );
+
+        Webhooks::cleanup($app);
 
         $app->db->run(
             'DELETE FROM ' . self::TABLE . '

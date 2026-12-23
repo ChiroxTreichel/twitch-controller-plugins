@@ -71,6 +71,7 @@ $ziel = $url('/display/goals/tips/settings');
 
     <?php /* Eigene Seite, aber dieselbe Reihe - siehe appearance.php. */ ?>
     <a class="tab" href="<?= $e($url('/display/goals/tips/appearance')) ?>"><?= $e(translate('tips.appearance')) ?></a>
+    <a class="tab" href="<?= $e($url('/display/goals/tips/webhooks')) ?>"><?= $e(translate('tips.webhooks')) ?></a>
 </div>
 
 <?php if ($tab === 'page'): ?>

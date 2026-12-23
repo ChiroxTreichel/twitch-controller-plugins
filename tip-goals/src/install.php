@@ -82,3 +82,43 @@ $db->run('CREATE UNIQUE INDEX IF NOT EXISTS tip_donations_tx_idx
 // Was bisher in "Tip-Goals - PayPal" 1.x stand, zieht hierher um.
 // Laeuft auch aus dessen install.php - wer zuletzt kommt, zieht um.
 Migration::fromPaypal($app);
+
+// --- Webhooks (1.2.0) ----------------------------------------------
+// Adressen, an die eine gebuchte Spende gemeldet wird. Das Geheimnis
+// je Adresse liegt NICHT hier, sondern verschluesselt in den
+// Einstellungen (webhook_secret_<id>) - wie der PayPal-Zugang.
+$db->run('
+    CREATE TABLE IF NOT EXISTS tip_webhooks (
+        id         SERIAL      PRIMARY KEY,
+        url        TEXT        NOT NULL,
+        active     BOOLEAN     NOT NULL DEFAULT true,
+        position   INTEGER     NOT NULL DEFAULT 0,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+');
+
+// Eine Zeile je Spende und Adresse. body sind die exakten Bytes, die
+// hinausgehen - bei jedem Versuch dieselben, nur Zeit und Signatur
+// werden neu berechnet. Kein Fremdschluessel auf tip_donations: die
+// Spende darf nach 90 Tagen gehen, ohne an ihrer Zustellung zu haengen.
+$db->run('
+    CREATE TABLE IF NOT EXISTS tip_webhook_deliveries (
+        id              BIGSERIAL   PRIMARY KEY,
+        token           TEXT        NOT NULL,
+        webhook_id      INTEGER     NOT NULL REFERENCES tip_webhooks (id) ON DELETE CASCADE,
+        url             TEXT        NOT NULL,
+        body            TEXT        NOT NULL,
+        status          TEXT        NOT NULL DEFAULT \'pending\',
+        attempts        INTEGER     NOT NULL DEFAULT 0,
+        last_status     INTEGER,
+        last_error      TEXT        NOT NULL DEFAULT \'\',
+        next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        give_up_at      TIMESTAMPTZ NOT NULL,
+        created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+        delivered_at    TIMESTAMPTZ,
+        CONSTRAINT tip_webhook_deliveries_once UNIQUE (token, webhook_id)
+    )
+');
+$db->run('CREATE INDEX IF NOT EXISTS tip_webhook_deliveries_due_idx
+              ON tip_webhook_deliveries (status, next_attempt_at)');
+

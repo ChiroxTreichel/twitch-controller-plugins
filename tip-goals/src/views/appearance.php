@@ -53,6 +53,7 @@ $einstellungen = $url('/display/goals/tips/settings');
     <?php endforeach ?>
 
     <a class="tab is-active" href="<?= $e($ziel) ?>"><?= $e(translate('tips.appearance')) ?></a>
+    <a class="tab" href="<?= $e($url('/display/goals/tips/webhooks')) ?>"><?= $e(translate('tips.webhooks')) ?></a>
 </div>
 
 <?php /*
