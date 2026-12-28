@@ -21,6 +21,10 @@ use TwitchController\Plugin\Alerts\Alerts;
  * Obs\Payload des Kerns. Twitch schreibt dasselbe je nach Quelle
  * unterschiedlich ("tier": "1000" oder "sub_plan": "Prime"), und diese
  * Faelle sind dort schon abgedeckt.
+ *
+ * Prime: EventSub meldet ein Prime-Abo als "tier": "1000". Erst ab
+ * Kern 2.21.0 traegt der Kern is_prime aus der Chat-Meldung nach
+ * (Core\Events\SubNotices). Vorher landet jedes Prime-Abo bei "sub".
  */
 final class Dispatcher
 {
@@ -222,7 +226,7 @@ final class Dispatcher
                     'username'    => $name,
                     'totalsubs'   => '1',
                     'consecutive' => '1',
-                    'tier'        => self::tierLabel($payload),
+                    'tier'        => self::tierLabel($payload, $event),
                 ], 0];
 
             case 'twitch.channel.subscription.message':
@@ -241,7 +245,7 @@ final class Dispatcher
                     'username'    => $name,
                     'totalsubs'   => (string) max(1, $gesamt),
                     'consecutive' => (string) max(1, $streak),
-                    'tier'        => self::tierLabel($payload),
+                    'tier'        => self::tierLabel($payload, $event),
                 ], 0];
         }
 
@@ -308,10 +312,17 @@ final class Dispatcher
      * "Tier 1" / "Tier 2" / "Tier 3" / "Prime" - so, wie es im Text
      * stehen soll.
      *
+     * Prime nur bei Abos (mit $event); ein Geschenk ist nie Prime.
+     *
      * @param array<string, mixed> $payload
+     * @param array<string, mixed> $event
      */
-    private static function tierLabel(array $payload): string
+    private static function tierLabel(array $payload, array $event = []): string
     {
+        if ($event !== [] && Payload::isPrime($event, $payload)) {
+            return 'Prime';
+        }
+
         return match (Payload::tier($payload)) {
             '2000' => 'Tier 2',
             '3000' => 'Tier 3',
