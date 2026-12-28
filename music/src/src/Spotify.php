@@ -650,6 +650,44 @@ final class Spotify
         return $this->request('POST', '/me/player/previous') !== false;
     }
 
+    /**
+     * Weiterspielen auf dem aktiven Geraet.
+     *
+     * Mit '{}' als Rumpf: ohne Rumpf schickt curl bei PUT keine
+     * Laenge mit, und ein leeres Objekt heisst fuer Spotify "da
+     * weitermachen, wo es stand".
+     */
+    public function play(): bool
+    {
+        return $this->request('PUT', '/me/player/play', '{}') !== false;
+    }
+
+    /**
+     * Die Wiedergabe auf ein Geraet holen und dort weiterspielen.
+     *
+     * Noetig, wenn Spotify kein Geraet mehr als aktiv fuehrt - das
+     * passiert schon nach einigen Minuten Pause. Ein schlichtes
+     * "play" laeuft dann ins Leere (404 NO_ACTIVE_DEVICE); das
+     * Uebergeben mit play=true setzt dort fort, wo es stand.
+     */
+    public function transferAndPlay(string $geraet): bool
+    {
+        $rumpf = json_encode(['device_ids' => [$geraet], 'play' => true]);
+
+        return $this->request('PUT', '/me/player', (string) $rumpf) !== false;
+    }
+
+    /** @return array<string, mixed>|null|false */
+    public function devices(): array|null|false
+    {
+        return $this->get('/me/player/devices');
+    }
+
+    public function pause(): bool
+    {
+        return $this->request('PUT', '/me/player/pause', '{}') !== false;
+    }
+
     public function setVolume(int $prozent): bool
     {
         $prozent = max(0, min(100, $prozent));

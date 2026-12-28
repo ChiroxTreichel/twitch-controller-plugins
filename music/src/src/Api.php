@@ -45,6 +45,8 @@ final class Api
         'lowerVolume',
         'nextTrack',
         'previousTrack',
+        'play',
+        'pause',
         'addToFavorites',
     ];
 
@@ -108,15 +110,94 @@ final class Api
     }
 
     /**
+     * Spielt der Abspieler gerade?
+     *
+     * null heisst wieder "kein aktives Geraet" - dann gibt es weder
+     * etwas fortzusetzen noch etwas anzuhalten.
+     */
+    public static function playingOf(mixed $zustand): ?bool
+    {
+        if (!is_array($zustand) || !is_array($zustand['device'] ?? null)) {
+            return null;
+        }
+
+        return !empty($zustand['is_playing']);
+    }
+
+    /**
+     * Welches Geraet soll aufwachen, wenn keines aktiv ist?
+     *
+     * Aus der Liste von /me/player/devices: gesperrte Geraete
+     * (is_restricted) nehmen keine Befehle an und fallen weg. Ein
+     * Computer geht vor - dort laeuft beim Streamen die Musik -,
+     * sonst das erste, das uebrig bleibt.
+     */
+    public static function deviceToWake(mixed $liste): ?string
+    {
+        $geraete = is_array($liste) && is_array($liste['devices'] ?? null) ? $liste['devices'] : [];
+        $erstes = null;
+
+        foreach ($geraete as $geraet) {
+            if (!is_array($geraet) || !empty($geraet['is_restricted'])) {
+                continue;
+            }
+
+            $id = (string) ($geraet['id'] ?? '');
+
+            if ($id === '') {
+                continue;
+            }
+
+            if (($geraet['type'] ?? '') === 'Computer') {
+                return $id;
+            }
+
+            $erstes ??= $id;
+        }
+
+        return $erstes;
+    }
+
+    /**
+     * Die Lautstaerke aus der Geraeteliste, wenn keines aktiv ist.
+     *
+     * Genommen wird das Geraet, das "play" aufwecken wuerde - also
+     * das, auf dem die Musik weiterginge. Kennt Spotify keines oder
+     * meldet es keine Lautstaerke (supports_volume false), null.
+     */
+    public static function volumeOfDevices(mixed $liste): ?int
+    {
+        $id = self::deviceToWake($liste);
+
+        if ($id === null) {
+            return null;
+        }
+
+        foreach ($liste['devices'] as $geraet) {
+            if (is_array($geraet) && (string) ($geraet['id'] ?? '') === $id) {
+                if (($geraet['supports_volume'] ?? true) === false || !isset($geraet['volume_percent'])) {
+                    return null;
+                }
+
+                return max(0, min(100, (int) $geraet['volume_percent']));
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Laeuft gerade etwas?
      *
-     * Im alten System war das isSpotifyRunning(): eine nicht leere
-     * Antwort von "currently playing". Dieselbe Frage, dieselbe
-     * Antwort.
+     * Gemeint ist: spielt es WIRKLICH. Im alten System reichte eine
+     * nicht leere Antwort von "currently playing" - die kommt aber
+     * auch in der Pause, nur mit is_playing false. Ein Knopf, der
+     * damit zwischen play und pause umschaltet, schickte nach einer
+     * Pause deshalb noch einmal pause statt play.
      */
     public static function runningFrom(mixed $laeuft): bool
     {
-        return is_array($laeuft) && $laeuft !== [];
+        return is_array($laeuft) && !empty($laeuft['is_playing']);
     }
 
     // -----------------------------------------------------------------
@@ -151,6 +232,17 @@ final class Api
 
             case 'currentVolume':
                 $laut = self::volumeOf($spotify->playerState());
+
+                /*
+                 * Steht die Musik schon laenger, fuehrt Spotify kein
+                 * Geraet mehr als aktiv - die Lautstaerke gibt es
+                 * trotzdem, in der Geraeteliste. Ein Bediengeraet
+                 * soll sie auch in der Pause anzeigen koennen.
+                 */
+                if ($laut === null) {
+                    $liste = $spotify->devices();
+                    $laut = is_array($liste) ? self::volumeOfDevices($liste) : null;
+                }
 
                 /*
                  * Reiner Text und nicht JSON - so war es frueher, und
@@ -211,6 +303,66 @@ final class Api
             case 'previousTrack':
                 return $spotify->previous()
                     ? Response::json(['ok' => true])
+                    : Response::json(['error' => 'Spotify error'], 502);
+
+            case 'play':
+            case 'pause':
+                $zustand = $spotify->playerState();
+
+                if ($zustand === false) {
+                    return Response::json(['error' => 'Spotify error'], 502);
+                }
+
+                $spielt = self::playingOf($zustand);
+                $soll = $aktion === 'play';
+
+                /*
+                 * Kein aktives Geraet. Fuer "pause" heisst das: es
+                 * laeuft ohnehin nichts - kein Fehler, nichts zu tun.
+                 *
+                 * Fuer "play" nicht: Spotify fuehrt ein Geraet schon
+                 * nach einigen Minuten Pause nicht mehr als aktiv,
+                 * und genau dann drueckt man auf Play. Also ein
+                 * bekanntes Geraet aufwecken und dort weiterspielen.
+                 * Kennt Spotify gar keines (App zu), bleibt es bei
+                 * "playing": null.
+                 */
+                if ($spielt === null) {
+                    if (!$soll) {
+                        return Response::json(['playing' => null]);
+                    }
+
+                    $liste = $spotify->devices();
+
+                    if ($liste === false) {
+                        return Response::json(['error' => 'Spotify error'], 502);
+                    }
+
+                    $geraet = self::deviceToWake($liste);
+
+                    if ($geraet === null) {
+                        return Response::json(['playing' => null]);
+                    }
+
+                    return $spotify->transferAndPlay($geraet)
+                        ? Response::json(['ok' => true, 'playing' => true])
+                        : Response::json(['error' => 'Spotify error'], 502);
+                }
+
+                /*
+                 * Steht es schon so, wird Spotify gar nicht gefragt.
+                 * Ein "pause" auf Pause beantwortet es mit 403
+                 * ("Restriction violated") - fuer den Knopf ist das
+                 * aber genau das gewuenschte Ergebnis.
+                 */
+                if ($spielt === $soll) {
+                    return Response::json(['ok' => true, 'playing' => $soll]);
+                }
+
+                $geklappt = $soll ? $spotify->play() : $spotify->pause();
+
+                return $geklappt
+                    ? Response::json(['ok' => true, 'playing' => $soll])
                     : Response::json(['error' => 'Spotify error'], 502);
 
             case 'addToFavorites':

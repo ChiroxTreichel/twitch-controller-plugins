@@ -293,10 +293,11 @@ Verlaufslisten.
 
 | `a` | Antwort |
 | --- | --- |
-| `running` | `{"running": true\|false}` |
-| `currentVolume` | die Zahl als **reiner Text**; **Leerstring mit `200`**, wenn kein Gerät aktiv ist |
+| `running` | `{"running": true\|false}` — `true` nur, wenn wirklich gespielt wird; in der Pause `false` |
+| `currentVolume` | die Zahl als **reiner Text** — auch in der Pause, dann vom Gerät, auf dem `play` weiterspielen würde; **Leerstring mit `200`**, wenn Spotify gar kein Gerät kennt |
 | `raiseVolume` / `lowerVolume` | `{"volume": N}` — Schritte von 10 %; `{"volume": null}` ohne aktives Gerät |
 | `nextTrack` / `previousTrack` | `{"ok": true}` |
+| `play` / `pause` | `{"ok": true, "playing": true\|false}` — läuft es schon bzw. ist es schon angehalten, passiert nichts weiter. Ist kein Gerät aktiv (Spotify vergisst das nach einigen Minuten Pause), weckt `play` ein bekanntes Gerät auf — ein Computer zuerst — und spielt dort weiter; `{"playing": null}` nur, wenn Spotify gar kein Gerät kennt |
 | `addToFavorites` | `{"ok": true, "id": …}` — legt den laufenden Titel in **deine Spotify-Bibliothek** |
 
 **Ein Fehler ist nur, was wirklich einer ist.** Dass gerade nichts
