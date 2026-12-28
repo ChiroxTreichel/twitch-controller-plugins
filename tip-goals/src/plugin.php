@@ -35,7 +35,6 @@ declare(strict_types=1);
  * @var \TwitchController\Core\Plugin\Manifest $plugin
  */
 
-use Throwable;
 use TwitchController\Core\Http\Request;
 use TwitchController\Core\Http\Response;
 use TwitchController\Plugin\Alerts\Alerts;
