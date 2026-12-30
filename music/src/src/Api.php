@@ -227,22 +227,24 @@ final class Api
         $spotify = new Spotify($app);
 
         switch ($aktion) {
+            /*
+             * Die beiden fragt ein Bediengeraet im Takt (Stream Deck:
+             * alle drei Sekunden). Sie antworten aus dem gemerkten
+             * Stand und nie direkt von Spotify - siehe
+             * Music::PLAYER_CACHE_TTL.
+             */
             case 'running':
-                return Response::json(['running' => self::runningFrom($spotify->currentlyPlaying())]);
+                return Response::json(['running' => (bool) (Music::playerNow($app)['playing'] ?? false)]);
 
             case 'currentVolume':
-                $laut = self::volumeOf($spotify->playerState());
-
                 /*
                  * Steht die Musik schon laenger, fuehrt Spotify kein
-                 * Geraet mehr als aktiv - die Lautstaerke gibt es
-                 * trotzdem, in der Geraeteliste. Ein Bediengeraet
-                 * soll sie auch in der Pause anzeigen koennen.
+                 * Geraet mehr als aktiv - die Lautstaerke kommt dann
+                 * aus der Geraeteliste (Music::rememberPlayer). Ein
+                 * Bediengeraet soll sie auch in der Pause anzeigen
+                 * koennen.
                  */
-                if ($laut === null) {
-                    $liste = $spotify->devices();
-                    $laut = is_array($liste) ? self::volumeOfDevices($liste) : null;
-                }
+                $laut = Music::playerNow($app)['volume'] ?? null;
 
                 /*
                  * Reiner Text und nicht JSON - so war es frueher, und
@@ -273,7 +275,8 @@ final class Api
 
             case 'raiseVolume':
             case 'lowerVolume':
-                $laut = self::volumeOf($spotify->playerState());
+                $zustand = $spotify->playerState();
+                $laut = self::volumeOf($zustand);
 
                 /*
                  * Kein aktives Geraet ist auch hier kein Fehler: der
@@ -291,9 +294,13 @@ final class Api
 
                 $ziel = self::volumeTarget($aktion, $laut);
 
-                return $spotify->setVolume($ziel)
-                    ? Response::json(['volume' => $ziel])
-                    : Response::json(['error' => 'Spotify error'], 502);
+                if (!$spotify->setVolume($ziel)) {
+                    return Response::json(['error' => 'Spotify error'], 502);
+                }
+
+                Music::storePlayer($app, (bool) self::playingOf($zustand), $ziel);
+
+                return Response::json(['volume' => $ziel]);
 
             case 'nextTrack':
                 return $spotify->next()
@@ -329,6 +336,8 @@ final class Api
                  */
                 if ($spielt === null) {
                     if (!$soll) {
+                        Music::storePlayer($app, false, Music::playerCache($app)['volume'] ?? null);
+
                         return Response::json(['playing' => null]);
                     }
 
@@ -344,9 +353,13 @@ final class Api
                         return Response::json(['playing' => null]);
                     }
 
-                    return $spotify->transferAndPlay($geraet)
-                        ? Response::json(['ok' => true, 'playing' => true])
-                        : Response::json(['error' => 'Spotify error'], 502);
+                    if (!$spotify->transferAndPlay($geraet)) {
+                        return Response::json(['error' => 'Spotify error'], 502);
+                    }
+
+                    Music::storePlayer($app, true, Music::playerCache($app)['volume'] ?? null);
+
+                    return Response::json(['ok' => true, 'playing' => true]);
                 }
 
                 /*
@@ -355,15 +368,15 @@ final class Api
                  * ("Restriction violated") - fuer den Knopf ist das
                  * aber genau das gewuenschte Ergebnis.
                  */
-                if ($spielt === $soll) {
-                    return Response::json(['ok' => true, 'playing' => $soll]);
+                $geklappt = $spielt === $soll || ($soll ? $spotify->play() : $spotify->pause());
+
+                if (!$geklappt) {
+                    return Response::json(['error' => 'Spotify error'], 502);
                 }
 
-                $geklappt = $soll ? $spotify->play() : $spotify->pause();
+                Music::storePlayer($app, $soll, self::volumeOf($zustand));
 
-                return $geklappt
-                    ? Response::json(['ok' => true, 'playing' => $soll])
-                    : Response::json(['error' => 'Spotify error'], 502);
+                return Response::json(['ok' => true, 'playing' => $soll]);
 
             case 'addToFavorites':
                 $laeuft = $spotify->currentlyPlaying();

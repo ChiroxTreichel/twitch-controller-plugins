@@ -250,8 +250,13 @@ $hooks->on('cron.tick', static function () use ($app): void {
         return;
     }
 
+    /*
+     * /me/player statt /me/player/currently-playing: derselbe Titel,
+     * aber mit Geraet und Lautstaerke. Davon lebt die Steuer-API -
+     * ein Stream Deck fragt dann den Merker, nicht Spotify.
+     */
     $spotify = new Spotify($app);
-    $laeuft = $spotify->currentlyPlaying();
+    $laeuft = $spotify->playerState();
 
     /*
      * Ging der Aufruf schief (Fehler, gerade eben eine Sperre), bleibt
@@ -263,6 +268,8 @@ $hooks->on('cron.tick', static function () use ($app): void {
 
         return;
     }
+
+    Music::rememberPlayer($app, $laeuft, $spotify);
 
     $zustand = Music::overlayStateFrom($app, $laeuft);
 

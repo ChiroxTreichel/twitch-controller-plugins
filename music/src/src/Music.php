@@ -574,6 +574,114 @@ final class Music
     public const QUEUE_REFRESH = 60;
 
     /**
+     * Wie alt der Stand des Abspielers fuer die Steuer-API hoechstens
+     * sein darf, bevor sie selbst bei Spotify nachfragt - in Sekunden.
+     *
+     * Ein Stream Deck fragt "running" und "currentVolume" alle drei
+     * Sekunden, rund um die Uhr. Ging das jedes Mal zu Spotify, waren
+     * es 40 Aufrufe je Minute - und Spotify sperrte mit
+     * QUOTA_EXCEEDED fuer fast sechzehn Stunden. Jetzt antworten beide
+     * aus diesem Stand: im Stream fuellt ihn der Worker in jedem Takt,
+     * sonst fragt die API hoechstens einmal je Minute selbst. Was
+     * ein Knopf selbst aendert (Play, Pause, Lautstaerke), steht
+     * sofort darin.
+     */
+    public const PLAYER_CACHE_TTL = 60;
+
+    /**
+     * Der gemerkte Stand des Abspielers.
+     *
+     * @return array{at: int, playing: bool, volume: ?int}|null
+     */
+    public static function playerCache(App $app): ?array
+    {
+        $roh = json_decode($app->settings->string('player_cache', '', self::scope()), true);
+
+        if (!is_array($roh) || !isset($roh['at'])) {
+            return null;
+        }
+
+        return [
+            'at'      => (int) $roh['at'],
+            'playing' => !empty($roh['playing']),
+            'volume'  => isset($roh['volume']) ? max(0, min(100, (int) $roh['volume'])) : null,
+        ];
+    }
+
+    public static function storePlayer(App $app, bool $spielt, ?int $lautstaerke): void
+    {
+        $app->settings->set('player_cache', (string) json_encode([
+            'at'      => time(),
+            'playing' => $spielt,
+            'volume'  => $lautstaerke,
+        ]), self::scope());
+    }
+
+    /**
+     * Den Stand des Abspielers fuer die Steuer-API: aus dem Merker,
+     * solange er frisch ist, sonst EIN Aufruf bei Spotify.
+     *
+     * Sperrt Spotify oder geht der Aufruf schief, bleibt es beim
+     * letzten Stand - lieber eine alte Zahl auf dem Knopf als ein
+     * Aufruf, der die Sperre nur verlaengert.
+     *
+     * @return array{at: int, playing: bool, volume: ?int}|null
+     */
+    public static function playerNow(App $app): ?array
+    {
+        $gemerkt = self::playerCache($app);
+
+        if ($gemerkt !== null && $gemerkt['at'] > time() - self::PLAYER_CACHE_TTL) {
+            return $gemerkt;
+        }
+
+        if (self::blockedUntil($app) > time()) {
+            return $gemerkt;
+        }
+
+        /*
+         * Erst den Zeitstempel weiterschieben, dann fragen: kommen
+         * gleichzeitig mehrere Abrufe an, geht nur der erste zu
+         * Spotify, die anderen nehmen den alten Stand.
+         */
+        if ($gemerkt !== null) {
+            self::storePlayer($app, $gemerkt['playing'], $gemerkt['volume']);
+        }
+
+        $spotify = new Spotify($app);
+        $zustand = $spotify->playerState();
+
+        if ($zustand === false) {
+            return $gemerkt;
+        }
+
+        self::rememberPlayer($app, $zustand, $spotify);
+
+        return self::playerCache($app);
+    }
+
+    /**
+     * Den Stand aus einer Antwort von /me/player merken.
+     *
+     * Ohne aktives Geraet kommt keine Lautstaerke mit - dann steht sie
+     * in der Geraeteliste. Die wird nur dann gefragt, also nicht, wenn
+     * Musik laeuft.
+     *
+     * @param array<string, mixed>|null $zustand
+     */
+    public static function rememberPlayer(App $app, ?array $zustand, ?Spotify $spotify = null): void
+    {
+        $laut = Api::volumeOf($zustand);
+
+        if ($laut === null) {
+            $liste = ($spotify ?? new Spotify($app))->devices();
+            $laut = is_array($liste) ? Api::volumeOfDevices($liste) : null;
+        }
+
+        self::storePlayer($app, Api::runningFrom($zustand), $laut);
+    }
+
+    /**
      * Was Seite und Panel aus der Zwischenablage bekommen.
      *
      * Sie fragen Spotify nie selbst: die Zwischenablage fuellt der
